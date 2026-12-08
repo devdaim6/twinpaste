@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Twinpaste: an encrypted clipboard for all your devices</title>
-  <meta name="description" content="An open-source clipboard you host yourself on the free Cloudflare plan. Text, links and files are encrypted on your device before they leave it.">
+  <title>Twinpaste: Open-Source, Self-Hosted Clipboard Sync</title>
+  <meta name="description" content="Sync text, links and files between iPhone, Android, Mac, Windows and Linux. Open source, end-to-end encrypted, self-hosted free on Cloudflare.">
   <!-- Used when the page isn't served from <owner>.github.io/<repo> (local preview, custom domain). -->
   <meta name="twinpaste-repo" content="devdaim6/twinpaste">
   <link rel="canonical" href="https://devdaim6.github.io/twinpaste/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Twinpaste">
   <meta property="og:url" content="https://devdaim6.github.io/twinpaste/">
-  <meta property="og:title" content="Twinpaste: an encrypted clipboard for all your devices">
+  <meta property="og:title" content="Twinpaste: Open-Source, Self-Hosted Clipboard Sync">
   <meta property="og:description" content="Copy on one device, paste on the others. Open source, end-to-end encrypted, self-hosted for free on Cloudflare.">
   <meta property="og:image" content="https://devdaim6.github.io/twinpaste/img/social.png">
   <meta property="og:image:width" content="1200">
@@ -25,6 +25,110 @@
   <link rel="icon" href="img/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How do I copy and paste between iPhone and Windows?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Open your Twinpaste address on both, pair them with the QR code, and anything you send on one appears on the other. The same works between Android, Mac, Linux and Windows in any combination."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do both devices need to be on the same Wi-Fi?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Clips travel through your own server over the internet, so your phone can be on mobile data. The trade-off is that Twinpaste needs an internet connection; it doesn't work offline or peer to peer."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Twinpaste a Pushbullet alternative?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "For sending text, links and files between your devices, yes: it's free, open source and end-to-end encrypted, and you host it. It doesn't mirror notifications or text messages."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can Cloudflare read my clipboard?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Clips are encrypted on your device with AES-256-GCM before they're sent, so Cloudflare only stores ciphertext, sizes and timestamps."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need a Cloudflare account?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, a free one. The free plan needs no credit card and covers a day of heavy clipboard use many times over."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is it really free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan, which allows 100,000 requests a day. A day of heavy clipboard use is a few thousand."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens if I lose my vault key?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Nobody can recover it, not even your server, because only your devices ever had it. While any device is still connected, the key is in its Settings. If none is, set MAX_VAULTS to 2 in wrangler.toml, deploy again and create a new vault."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is there an iPhone app?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It's a web app. Open your server's address in Safari, tap Share, then Add to Home Screen, and it opens full screen like any other app. There is no App Store version."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How many devices can I connect?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "As many as you like. Up to 32 at a time get updates instantly; any more still sync every few seconds."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How long are clips kept?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Seven days, unless you pin them. A vault keeps its newest 100 clips, and you can change the number of days with TTL_DAYS in wrangler.toml."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can my family use my server?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. Raise MAX_VAULTS in wrangler.toml and each person creates their own vault. Every vault has its own key, and no vault can see another."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I host it somewhere other than Cloudflare?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not today. The server is built on Cloudflare Workers and Durable Objects, which is what makes it free and fast to set up."
+      }
+    }
+  ]
+}
+  </script>
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -201,7 +305,16 @@
     .compare td::before { content: attr(data-label); display: block; font-size: 13px; font-weight: 500; color: var(--text-2); margin-bottom: var(--s1); }
     .compare td:last-child { color: var(--text); font-weight: 500; }
     .compare td:last-child::before { color: var(--accent); }
+    .alts tr { grid-template-columns: 1fr; row-gap: var(--s2); }
+    .compare.alts td:last-child { color: var(--text-2); font-weight: 400; }
+    .compare.alts td:last-child::before, .compare.alts thead th:last-child { color: var(--text-2); }
+    .compare.alts .ours th, .compare.alts .ours td { color: var(--accent); font-weight: 600; }
     @media (min-width: 768px) {
+      .alts tbody th { width: 22%; }
+      .alts td { width: auto; }
+      .alts td:nth-of-type(1) { width: 14%; }
+      .alts td:nth-of-type(2) { width: 36%; }
+      .alts td:nth-of-type(3) { width: 28%; }
       .compare thead { display: table-header-group; }
       .compare tr { display: table-row; }
       .compare th, .compare td { display: table-cell; text-align: left; vertical-align: top; padding: var(--s5) var(--s4); border-bottom: 1px solid var(--line); }
@@ -333,7 +446,7 @@
   <main>
     <section class="container hero">
       <h1><span class="line">Copy on one device.</span> <span class="line">Paste on all the others.</span></h1>
-      <p class="lede">An open-source clipboard you host yourself. Everything is encrypted on your device, so the server only sees ciphertext.</p>
+      <p class="lede">Open-source, end-to-end encrypted clipboard sync you host yourself. The server only ever sees ciphertext.</p>
       <div class="actions">
         <a class="btn primary" href="#setup">Deploy your own</a>
         <a class="btn" href="#download">Download for Android</a>
@@ -355,18 +468,21 @@
     <section id="different" class="section">
       <div class="container">
         <div class="intro reveal">
-          <h2>How it's different.</h2>
-          <p class="lede">Most clipboard sync services keep your clips on their own servers. Twinpaste runs on yours, and even that server can't read what you copy.</p>
+          <h2>How Twinpaste compares.</h2>
+          <p class="lede">Clipboard tools differ in where they work and who runs the server. Twinpaste works across networks on servers you own, and needs internet and a free Cloudflare account to do it.</p>
         </div>
-        <table class="compare reveal">
+        <table class="compare alts reveal">
           <thead>
-            <tr><td></td><th scope="col">A typical hosted service</th><th scope="col">Twinpaste</th></tr>
+            <tr><td></td><th scope="col">Open source</th><th scope="col">Where it works</th><th scope="col">What you need</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Where clips are stored</th><td data-label="Typical service">The company's servers</td><td data-label="Twinpaste">Your own free Cloudflare account</td></tr>
-            <tr><th scope="row">Who can read them</th><td data-label="Typical service">Whoever runs the servers, unless the service encrypts end to end</td><td data-label="Twinpaste">Only your devices. The server stores ciphertext</td></tr>
-            <tr><th scope="row">Can you check the code</th><td data-label="Typical service">Usually not</td><td data-label="Twinpaste">Yes, it's open source under the MIT license</td></tr>
-            <tr><th scope="row">Account and price</th><td data-label="Typical service">An account, sometimes a subscription</td><td data-label="Twinpaste">No account with us, and the free plan is enough</td></tr>
+            <tr class="ours"><th scope="row">Twinpaste</th><td data-label="Open source">Yes, MIT</td><td data-label="Where it works">iPhone, Android, Mac, Windows and Linux, across networks</td><td data-label="What you need">A free Cloudflare account</td></tr>
+            <tr><th scope="row">ClipCascade</th><td data-label="Open source">Yes, GPL-3.0</td><td data-label="Where it works">Android, Mac, Windows and Linux, across networks</td><td data-label="What you need">A server running Docker, or a public community server</td></tr>
+            <tr><th scope="row">KDE Connect</th><td data-label="Open source">Yes</td><td data-label="Where it works">Devices on the same network</td><td data-label="What you need">Nothing extra</td></tr>
+            <tr><th scope="row">LocalSend</th><td data-label="Open source">Yes</td><td data-label="Where it works">Devices on the same network, for sending files and text</td><td data-label="What you need">Nothing extra</td></tr>
+            <tr><th scope="row">Pushbullet</th><td data-label="Open source">No</td><td data-label="Where it works">Across networks</td><td data-label="What you need">A Pro subscription for clipboard sync</td></tr>
+            <tr><th scope="row">Apple Universal Clipboard</th><td data-label="Open source">No</td><td data-label="Where it works">Apple devices near each other</td><td data-label="What you need">The same Apple Account on each device</td></tr>
+            <tr><th scope="row">Microsoft Phone Link</th><td data-label="Open source">No</td><td data-label="Where it works">Android and Windows</td><td data-label="What you need">A Microsoft account</td></tr>
           </tbody>
         </table>
       </div>
@@ -375,7 +491,7 @@
     <section id="features" class="section">
       <div class="container">
         <div class="intro reveal">
-          <h2>Your clipboard, on every device you own.</h2>
+          <h2>Sync your clipboard between phone and computer.</h2>
           <p class="lede">Works in any browser, installs like an app on iPhone and computers, and has an Android app and a command-line tool.</p>
         </div>
         <div class="bento">
@@ -416,7 +532,7 @@
     <section id="security" class="section">
       <div class="container">
         <div class="intro reveal">
-          <h2>The server can't read your clips.</h2>
+          <h2>End-to-end encrypted. The server can't read your clips.</h2>
           <p class="lede">Encryption happens on your devices, with a key the server never sees.</p>
         </div>
         <div class="split">
@@ -453,7 +569,7 @@ clip ─► ciphertext ─► server</pre>
     <section id="setup" class="section">
       <div class="container">
         <div class="intro reveal">
-          <h2>Running in five minutes.</h2>
+          <h2>Self-host it free on Cloudflare in five minutes.</h2>
           <p class="lede">You need a free Cloudflare account. No credit card, no terminal, no database to create.</p>
         </div>
         <ol class="steps reveal">
@@ -476,7 +592,7 @@ cd twinpaste
     <section id="download" class="section tinted">
       <div class="container">
         <div class="intro reveal">
-          <h2>Download.</h2>
+          <h2>Get it on Android, iPhone, desktop and terminal.</h2>
           <p class="lede">The Android app needs Android 10 or newer. Every release is built from this repository by GitHub Actions.</p>
         </div>
       </div>
@@ -505,10 +621,30 @@ twinpaste watch --copy</pre>
     <section id="faq" class="section">
       <div class="container">
         <div class="intro reveal">
-          <h2>Questions.</h2>
+          <h2>Frequently asked questions.</h2>
         </div>
       </div>
       <div class="reading faq reveal">
+        <details>
+          <summary>How do I copy and paste between iPhone and Windows?</summary>
+          <p>Open your Twinpaste address on both, pair them with the QR code, and anything you send on one appears on the other. The same works between Android, Mac, Linux and Windows in any combination.</p>
+        </details>
+        <details>
+          <summary>Do both devices need to be on the same Wi-Fi?</summary>
+          <p>No. Clips travel through your own server over the internet, so your phone can be on mobile data. The trade-off is that Twinpaste needs an internet connection; it doesn't work offline or peer to peer.</p>
+        </details>
+        <details>
+          <summary>Is Twinpaste a Pushbullet alternative?</summary>
+          <p>For sending text, links and files between your devices, yes: it's free, open source and end-to-end encrypted, and you host it. It doesn't mirror notifications or text messages.</p>
+        </details>
+        <details>
+          <summary>Can Cloudflare read my clipboard?</summary>
+          <p>No. Clips are encrypted on your device with AES-256-GCM before they're sent, so Cloudflare only stores ciphertext, sizes and timestamps.</p>
+        </details>
+        <details>
+          <summary>Do I need a Cloudflare account?</summary>
+          <p>Yes, a free one. The free plan needs no credit card and covers a day of heavy clipboard use many times over.</p>
+        </details>
         <details>
           <summary>Is it really free?</summary>
           <p>Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan, which allows 100,000 requests a day. A day of heavy clipboard use is a few thousand.</p>
