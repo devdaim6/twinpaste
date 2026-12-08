@@ -16,7 +16,7 @@ export const LIMITS = {
   linkTtlMs: 5 * 60 * 1000,            // device-link messages wait at most 5 minutes
   maxLinks: 64,
   maxLinkBody: 4096,
-  maxSignalChars: 16_384,              // one sealed WebRTC setup message
+  maxSignalChars: 65_536,              // one sealed device-to-device message (WebRTC setup or a piece of a clip)
 };
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

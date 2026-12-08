@@ -11,13 +11,17 @@ let opening = null;
 function db() {
   if (!opening) {
     opening = new Promise((resolve, reject) => {
-      const req = indexedDB.open(NAME, 2);
+      const req = indexedDB.open(NAME, 3);
       req.onupgradeneeded = (e) => {
         if (e.oldVersion < 1) {
           req.result.createObjectStore('uploads', { keyPath: 'id' });
           req.result.createObjectStore('chunks');
         }
         if (e.oldVersion < 2) req.result.createObjectStore('held', { keyPath: 'id' });
+        if (e.oldVersion < 3) {
+          req.result.createObjectStore('local', { keyPath: 'id' });
+          req.result.createObjectStore('gone', { keyPath: 'id' });
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -60,6 +64,23 @@ export const heldFiles = {
   all: async () => (await run('held', 'readonly', (s) => s.getAll())) || [],
 };
 
+/**
+ * Clips that travel only between devices (never stored on the server). Every device
+ * keeps its own copy, sealed with the vault key: { id, ct, created, expires, pinned, pinAt }.
+ */
+export const localClips = {
+  put: (c) => run('local', 'readwrite', (s) => s.put(c)),
+  remove: (id) => run('local', 'readwrite', (s) => s.delete(id)),
+  all: async () => (await run('local', 'readonly', (s) => s.getAll())) || [],
+};
+
+/** Ids of deleted local clips, so a device that missed the delete can't bring them back: { id, until }. */
+export const tombstones = {
+  put: (t) => run('gone', 'readwrite', (s) => s.put(t)),
+  remove: (id) => run('gone', 'readwrite', (s) => s.delete(id)),
+  all: async () => (await run('gone', 'readonly', (s) => s.getAll())) || [],
+};
+
 /** Where a download keeps its encrypted chunks: the `store` VaultClient.download takes. */
 export function chunkStore(id) {
   return {
@@ -78,6 +99,8 @@ export async function keepChunksFor(ids) {
 }
 
 export async function clearTransfers() {
+  await run('local', 'readwrite', (s) => s.clear());
+  await run('gone', 'readwrite', (s) => s.clear());
   await run('held', 'readwrite', (s) => s.clear());
   await run('uploads', 'readwrite', (s) => s.clear());
   await run('chunks', 'readwrite', (s) => s.clear());

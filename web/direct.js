@@ -38,10 +38,13 @@ export class Direct {
    * readChunk: (clipId, index) => Promise<Uint8Array>, plaintext part `index` of a held file
    * onRelay:   (clipId) => void, another device asks us to upload a held file to the server
    * ice:       () => Promise<RTCIceServer[]>, optional: STUN and TURN servers that replace the default STUN
+   * onReady:   () => void, the socket (re)connected and we know who else is online
+   * onMessage: (from, message) => void, any other sealed message (text clips, deletes…)
    */
-  constructor({ key, send, hasFile, readChunk, onRelay, ice }) {
-    Object.assign(this, { key, send, hasFile, readChunk, onRelay });
+  constructor({ key, send, hasFile, readChunk, onRelay, ice, onReady, onMessage }) {
+    Object.assign(this, { key, send, hasFile, readChunk, onRelay, onReady, onMessage });
     this.ice = ice || (async () => []);
+    this.inbox = new Map(); // message id -> pieces of a message too big for one
     this.me = null;
     this.peers = new Set();
     this.sessions = new Map(); // session id -> { onDescription }
@@ -61,6 +64,7 @@ export class Direct {
     if (msg.peer) {
       this.me = msg.peer;
       this.peers = new Set(msg.peers || []);
+      this.onReady?.();
       return false; // it also carries the rev
     }
     if (msg.joined) { this.peers.add(msg.joined); return true; }
@@ -80,6 +84,17 @@ export class Direct {
     this.send({ to, sig: await sealSignal(await this.key(), this.me, to, message) });
   }
 
+  /** Send any message to one connection or to all ('*'), split into pieces if it's big. */
+  async post(to, message) {
+    if (!this.me || (to === '*' && !this.peers.size)) return;
+    const text = JSON.stringify(message);
+    const PIECE = 40_000; // sealed and base64'd, this stays under the server's 64 KB limit
+    if (text.length <= PIECE) return this.signal(to, message);
+    const mid = crypto.randomUUID();
+    const n = Math.ceil(text.length / PIECE);
+    for (let i = 0; i < n; i++) await this.signal(to, { t: 'part', mid, i, n, s: text.slice(i * PIECE, (i + 1) * PIECE) });
+  }
+
   async receive(from, to, sig) {
     if (to !== '*' && to !== this.me) return;
     let m;
@@ -89,9 +104,32 @@ export class Direct {
       return; // not sealed with our vault key, or not meant for this connection
     }
     if (typeof m !== 'object' || !m) return;
+    if (m.t === 'part') return this.piece(from, to, m);
     if (m.t === 'want' && typeof m.clip === 'string' && typeof m.sid === 'string' && this.hasFile(m.clip)) this.serve(from, m);
     else if (m.t === 'relay' && typeof m.clip === 'string' && this.hasFile(m.clip)) this.onRelay?.(m.clip);
     else if ((m.t === 'offer' || m.t === 'answer') && typeof m.sdp === 'string') this.sessions.get(m.sid)?.onDescription(from, m);
+    else this.onMessage?.(from, m);
+  }
+
+  /** Put a big message back together from its pieces. */
+  piece(from, to, m) {
+    if (typeof m.mid !== 'string' || !Number.isInteger(m.n) || m.n < 1 || m.n > 64 || !Number.isInteger(m.i) ||
+        m.i < 0 || m.i >= m.n || typeof m.s !== 'string') return;
+    const key = `${from}/${m.mid}`;
+    let box = this.inbox.get(key);
+    if (!box) {
+      box = { parts: new Array(m.n), got: 0, timer: setTimeout(() => this.inbox.delete(key), 60_000) };
+      this.inbox.set(key, box);
+    }
+    if (box.parts.length !== m.n || box.parts[m.i] !== undefined) return;
+    box.parts[m.i] = m.s;
+    if (++box.got < m.n) return;
+    clearTimeout(box.timer);
+    this.inbox.delete(key);
+    try {
+      const whole = JSON.parse(box.parts.join(''));
+      if (whole && typeof whole === 'object' && whole.t !== 'part') this.onMessage?.(from, whole);
+    } catch { /* malformed */ }
   }
 
   /** STUN to find a direct route, plus the TURN relay when one is set up and allowed. */

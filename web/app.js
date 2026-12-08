@@ -1,11 +1,15 @@
 import {
   generateVaultKey, normalizeVaultKey, formatVaultKey, deriveVault, createLinkOffer, linkFingerprint, toB64, fromB64,
+  encryptClip, decryptClip,
 } from './crypto.js';
 import {
   VaultClient, serverInfo, pairingLink, linkRequestUrl, parsePairing, parseLinkRequest, takeLink, MAX_FILE_BYTES, CHUNK_BYTES,
+  MAX_TEXT_BYTES, ONE_TIME_SECONDS,
 } from './vault-client.js';
 import qrcode from './vendor/qrcode.mjs';
-import { pendingUploads, heldFiles, chunkStore, forgetChunks, keepChunksFor, clearTransfers } from './transfers.js';
+import {
+  pendingUploads, heldFiles, localClips, tombstones, chunkStore, forgetChunks, keepChunksFor, clearTransfers,
+} from './transfers.js';
 import { Direct, DirectError } from './direct.js';
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +42,9 @@ let direct = null; // device-to-device transfers (direct.js)
 const held = new Map(); // direct files this device sent: id -> { blob, name, mime, chunks, thumb }
 const relaying = new Set();
 let ice = null; // { at, servers }: STUN/TURN from the server, refreshed every few hours
+const gone = new Map(); // deleted device-to-device clips: id -> keep the tombstone until
+const LOCAL_TTL_MS = 7 * 86400 * 1000; // device-to-device clips expire like server ones
+const LOCAL_SHARE_MAX = 100; // how many recent clips a device hands to one that catches up
 const HELD_PERSIST_MAX = 64 * 1024 * 1024; // bigger files are offered only while this page stays open
 let newKey = '';
 let offer = null; // pending "show a code" link offer on the setup screen
@@ -87,6 +94,13 @@ function sync() {
       }
       for (const [id, c] of clips) {
         const meta = data.index.get(id);
+        if (c.local) { // lives only on devices, not on the server
+          if (!c.pinned && c.expires <= Date.now()) {
+            dropClip(id);
+            localClips.remove(id);
+          }
+          continue;
+        }
         if (!meta) dropClip(id);
         else Object.assign(c, meta);
       }
@@ -229,6 +243,7 @@ function addLocal(clip, bytes) {
 
 async function sendText(text, { once = takeOnce() } = {}) {
   if (!text || !text.trim()) return false;
+  if (!cfg.relay) return sendTextDirect(text, once);
   setBusy(true);
   try {
     addLocal(await client.sendText(text, { once }));
@@ -239,6 +254,121 @@ async function sendText(text, { once = takeOnce() } = {}) {
   } finally {
     setBusy(false);
   }
+}
+
+// Device-to-device text
+//
+// With server storage off, a text clip goes from device to device as a sealed message
+// through the vault's WebSocket, which passes it on without keeping it. Every device
+// keeps its own copy (sealed with the vault key), and devices that come online catch
+// up from whichever devices are online with them. Deletes and pins travel the same way.
+
+async function sendTextDirect(text, once) {
+  if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) {
+    toast('That text is too long to send as a clip. Save it as a file and attach it instead.');
+    return false;
+  }
+  const now = Date.now();
+  const c = {
+    id: crypto.randomUUID(),
+    created: now,
+    expires: now + (once ? ONE_TIME_SECONDS * 1000 : LOCAL_TTL_MS),
+    pinned: false,
+    pinAt: 0,
+    header: { v: 1, kind: 'text', text, direct: true, ...(once ? { once: true } : {}), from: cfg.device, at: now },
+    error: false,
+    local: true,
+  };
+  clips.set(c.id, c);
+  render();
+  await keepLocal(c);
+  await direct?.post('*', { t: 'clips', items: [toWire(c)] });
+  if (!direct?.online) toast('Saved here. It reaches your other devices when one has Twinpaste open at the same time.');
+  return true;
+}
+
+const toWire = (c) => ({ id: c.id, created: c.created, expires: c.expires, pinned: c.pinned, pinAt: c.pinAt || 0, header: c.header });
+
+async function keepLocal(c) {
+  const ct = await encryptClip(await client.key(), c.id, c.header);
+  await localClips.put({ id: c.id, ct, created: c.created, expires: c.expires, pinned: c.pinned, pinAt: c.pinAt || 0 });
+}
+
+/** This device's device-to-device clips and tombstones, from IndexedDB. */
+async function loadLocal() {
+  const key = await client.key();
+  const now = Date.now();
+  gone.clear();
+  for (const t of await tombstones.all()) {
+    if (t.until > now) gone.set(t.id, t.until);
+    else tombstones.remove(t.id);
+  }
+  for (const r of await localClips.all()) {
+    if ((!r.pinned && r.expires <= now) || gone.has(r.id)) {
+      localClips.remove(r.id);
+      continue;
+    }
+    try {
+      const header = await decryptClip(key, r.id, r.ct);
+      if (validLocal({ ...r, header })) clips.set(r.id, { ...r, header, error: false, local: true });
+    } catch { /* not readable with this key: skip */ }
+  }
+}
+
+// Anyone with the vault key can send these, so check the shape like a server clip.
+function validLocal(c) {
+  const h = c?.header;
+  return typeof c.id === 'string' && /^[0-9a-f-]{36}$/.test(c.id) && Number.isFinite(c.created) && Number.isFinite(c.expires) &&
+    h && typeof h === 'object' && h.kind === 'text' && typeof h.text === 'string' && h.text.length <= MAX_TEXT_BYTES &&
+    (h.from === undefined || typeof h.from === 'string');
+}
+
+/** Messages from other online devices: new clips, deletes, and "catch me up". */
+async function onDirectMessage(from, m) {
+  if (m.t === 'sync') {
+    const now = Date.now();
+    const items = [...clips.values()]
+      .filter((c) => c.local && (c.pinned || c.expires > now))
+      .sort((a, b) => b.created - a.created)
+      .slice(0, LOCAL_SHARE_MAX)
+      .map(toWire);
+    return direct.post(from, { t: 'clips', items, gone: [...gone].map(([id, until]) => [id, until]) });
+  }
+  if (m.t === 'gone' || m.t === 'clips') {
+    for (const [id, until] of Array.isArray(m.gone) ? m.gone : []) forgetLocal(id, until, { tell: false });
+  }
+  if (m.t === 'gone' && typeof m.id === 'string') forgetLocal(m.id, Number(m.until) || Date.now() + LOCAL_TTL_MS, { tell: false });
+  if (m.t !== 'clips' || !Array.isArray(m.items)) return render();
+  const fresh = [];
+  for (const raw of m.items.slice(0, LOCAL_SHARE_MAX)) {
+    const item = { ...raw, header: { ...raw?.header, direct: true } };
+    if (!validLocal(item) || gone.has(item.id)) continue;
+    if (item.header.from !== undefined) item.header.from = String(item.header.from).slice(0, 60);
+    const mine = clips.get(item.id);
+    if (mine) {
+      if (!mine.local || (item.pinAt || 0) <= (mine.pinAt || 0)) continue;
+      Object.assign(mine, { pinned: !!item.pinned, pinAt: item.pinAt, expires: item.expires });
+      await keepLocal(mine);
+      continue;
+    }
+    const c = { id: item.id, created: item.created, expires: item.expires, pinned: !!item.pinned, pinAt: item.pinAt || 0, header: item.header, error: false, local: true };
+    if (!c.pinned && c.expires <= Date.now()) continue;
+    clips.set(c.id, c);
+    fresh.push(c.id);
+    await keepLocal(c);
+  }
+  render(fresh);
+}
+
+/** Delete a device-to-device clip here, remember it's gone, and (by default) tell the other devices. */
+function forgetLocal(id, until = Date.now() + LOCAL_TTL_MS, { tell = true } = {}) {
+  if (!gone.has(id)) {
+    gone.set(id, until);
+    tombstones.put({ id, until });
+  }
+  if (clips.get(id)?.local) dropClip(id);
+  localClips.remove(id);
+  if (tell) direct?.post('*', { t: 'gone', id, until });
 }
 
 /** Uploads run one after another; each shows progress in the composer. */
@@ -705,6 +835,10 @@ async function deleteClip(id, { quiet = false } = {}) {
   // Deleting a file this device is still sending is the same as cancelling it.
   if (upload && upload.id === id) return upload.controller.abort();
   downloads.get(id)?.controller.abort();
+  if (clips.get(id)?.local) {
+    forgetLocal(id);
+    return render();
+  }
   try {
     await client.remove(id);
     dropClip(id);
@@ -715,6 +849,14 @@ async function deleteClip(id, { quiet = false } = {}) {
 }
 
 async function togglePin(c) {
+  if (c.local) {
+    c.pinned = !c.pinned;
+    c.pinAt = Date.now();
+    if (!c.pinned) c.expires = Date.now() + LOCAL_TTL_MS;
+    await keepLocal(c);
+    direct?.post('*', { t: 'clips', items: [toWire(c)] });
+    return render();
+  }
   try {
     Object.assign(c, await client.pin(c.id, !c.pinned));
     render();
@@ -1277,6 +1419,8 @@ async function start() {
     readChunk: async (id, i) => new Uint8Array(await held.get(id).blob.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES).arrayBuffer()),
     onRelay: (id) => relayHeld(id),
     ice: iceServers,
+    onReady: () => direct.post('*', { t: 'sync' }), // catch up on clips sent while this device was away
+    onMessage: (from, m) => { onDirectMessage(from, m).catch(() => {}); },
   });
   ice = null;
   held.clear();
@@ -1284,6 +1428,7 @@ async function start() {
   $('setup').hidden = true;
   $('app').hidden = false;
   clearClips();
+  await loadLocal();
   rev = 0;
   loaded = false;
   render();
