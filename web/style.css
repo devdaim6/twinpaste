@@ -1,16 +1,18 @@
-/* Twinpaste: warm paper neutrals, one ink-green accent, everything on a 4px grid. */
+/* Twinpaste: navy, pine green and coral, matching the website. Everything sits on a 4px grid. */
 :root {
-  --bg: #f7f4ee;
-  --surface: #fdfbf7;
-  --raised: #efe9df;
-  --text: #1f1b16;
-  --text-2: #5e554a;
-  --muted: #736a5e;
-  --line: rgb(31 27 22 / 8%);
-  --line-strong: rgb(31 27 22 / 16%);
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --raised: #eef1f5;
+  --text: #1e2a44;
+  --text-2: #5b667a;
+  --muted: #636d81;
+  --line: rgb(30 42 68 / 8%);
+  --line-strong: rgb(30 42 68 / 16%);
   --accent: #1f6b52;
   --accent-ink: #ffffff;
-  --accent-soft: #e2eee8;
+  --accent-soft: #e8f2ed;
+  --warm: #b5482a;
+  --warm-soft: #fdeee8;
   --danger: #b3261e;
   --r-control: 8px;
   --r-card: 12px;
@@ -23,17 +25,19 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161513;
-    --surface: #1c1a18;
-    --raised: #262421;
-    --text: #efe9de;
-    --text-2: #aaa398;
-    --muted: #8f897f;
-    --line: rgb(239 233 222 / 8%);
-    --line-strong: rgb(239 233 222 / 16%);
-    --accent: #5fbf98;
-    --accent-ink: #0c1f18;
-    --accent-soft: #1d3029;
+    --bg: #121a2b;
+    --surface: #18223a;
+    --raised: #1d2840;
+    --text: #e8ecf4;
+    --text-2: #a7b0c2;
+    --muted: #8f9ab0;
+    --line: rgb(232 236 244 / 8%);
+    --line-strong: rgb(232 236 244 / 16%);
+    --accent: #6cc9a1;
+    --accent-ink: #0d2a1f;
+    --accent-soft: #1c3332;
+    --warm: #f2957b;
+    --warm-soft: #2e2430;
     --danger: #f2867d;
   }
 }
@@ -265,7 +269,7 @@ code.blurred { filter: blur(5px); cursor: pointer; user-select: none; }
 .subtle:hover { background: var(--raised); color: var(--text); }
 .more { font-size: 13px; color: var(--accent); min-height: 32px; padding: 0 4px; }
 .tag { padding: 0 6px; border-radius: 4px; background: var(--raised); color: var(--text-2); font-size: 12px; line-height: 20px; font-weight: 500; }
-.warn-tag { background: var(--accent-soft); color: var(--accent); }
+.warn-tag { background: var(--warm-soft); color: var(--warm); }
 
 /* Empty state: the pairing QR is the one bright thing on screen */
 .empty { text-align: center; color: var(--text-2); padding: 32px 16px 48px; }
