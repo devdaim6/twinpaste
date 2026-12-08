@@ -80,6 +80,22 @@ export function decryptChunk(key, clipId, index, count, data) {
   return open(key, data, chunkAad(clipId, index, count));
 }
 
+// Direct transfers. Devices that are online at the same time set up a WebRTC
+// connection through the server. Those setup messages are sealed with the vault
+// key and bound to the sending and receiving connection, so the server can neither
+// read them (they carry network addresses) nor change or redirect them. That also
+// protects the connection's DTLS fingerprint, so the server can't step in between.
+
+const signalAad = (from, to) => enc.encode(`twinpaste/v1/signal/${from}/${to}`);
+
+export async function sealSignal(key, from, to, message) {
+  return toB64(await seal(key, enc.encode(JSON.stringify(message)), signalAad(from, to)));
+}
+
+export async function openSignal(key, from, to, sealed) {
+  return JSON.parse(dec.decode(await open(key, fromB64(sealed), signalAad(from, to))));
+}
+
 /** AES-256-GCM with a fresh random 96-bit IV. Output: IV || ciphertext+tag. */
 async function seal(key, plain, aad) {
   const iv = crypto.getRandomValues(new Uint8Array(12));

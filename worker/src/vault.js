@@ -39,6 +39,7 @@ export class Vault extends DurableObject {
   migrate() {
     const cols = this.sql.exec('PRAGMA table_info(clips)').toArray().map((c) => c.name);
     if (!cols.includes('uploading')) this.sql.exec('ALTER TABLE clips ADD COLUMN uploading INTEGER NOT NULL DEFAULT 0');
+    if (!cols.includes('wanted')) this.sql.exec('ALTER TABLE clips ADD COLUMN wanted INTEGER NOT NULL DEFAULT 0');
   }
 
   registry() {
@@ -60,7 +61,8 @@ export class Vault extends DurableObject {
       pinned INTEGER NOT NULL DEFAULT 0,
       chunks INTEGER NOT NULL DEFAULT 0,
       blob INTEGER NOT NULL DEFAULT 0,
-      uploading INTEGER NOT NULL DEFAULT 0)`);
+      uploading INTEGER NOT NULL DEFAULT 0,
+      wanted INTEGER NOT NULL DEFAULT 0)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS clips_rev ON clips (rev)');
     // `size` sits before `data` so totals can be read without touching the megabyte blobs.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS chunks (
@@ -151,7 +153,7 @@ export class Vault extends DurableObject {
     if (since > this.rev) since = 0; // the client is ahead of us (server was reset): send everything
     const index = this.sql.exec(`SELECT id, pinned, expires FROM clips WHERE ${LIVE}`, now).toArray();
     const fresh = since < this.rev
-      ? this.sql.exec(`SELECT id, ct, created, expires, pinned, chunks, blob, uploading,
+      ? this.sql.exec(`SELECT id, ct, created, expires, pinned, chunks, blob, uploading, wanted,
           CASE WHEN uploading = 1 THEN (SELECT COUNT(*) FROM chunks WHERE clip = clips.id) ELSE chunks END AS have
           FROM clips WHERE rev > ? AND ${LIVE} ORDER BY created DESC`, since, now).toArray()
       : [];
@@ -278,6 +280,8 @@ export class Vault extends DurableObject {
   async patch(request, id) {
     const parsed = await readJson(request, 1024);
     if (parsed.value?.done === true) return this.finish(id);
+    if (parsed.value?.want === true) return this.want(id);
+    if (Number.isInteger(parsed.value?.relay)) return this.relay(id, parsed.value.relay);
     if (!parsed.value || typeof parsed.value.pinned !== 'boolean') return err(400, 'expected { "pinned": true|false }');
     const pinned = parsed.value.pinned ? 1 : 0;
     const now = Date.now();
@@ -303,6 +307,51 @@ export class Vault extends DurableObject {
       this.broadcast();
     }
     return json({ ok: true, rev: this.rev, pinned: !!pinned, expires: out.expires });
+  }
+
+  /**
+   * A file sent directly between devices exists only on the device that sent it; the
+   * server holds just its (encrypted) header. A device that couldn't get it directly
+   * flags it, and the sender uploads it the next time it's online.
+   */
+  async want(id) {
+    const rev = this.rev + 1;
+    const changed = this.ctx.storage.transactionSync(() => {
+      const row = this.sql.exec('SELECT chunks, wanted FROM clips WHERE id = ?', id).toArray()[0];
+      if (!row) return null;
+      if (row.wanted || row.chunks) return false;
+      this.sql.exec('UPDATE clips SET wanted = 1, rev = ? WHERE id = ?', rev, id);
+      this.saveRev(rev);
+      return true;
+    });
+    if (changed === null) return err(404, 'no such clip');
+    if (changed) {
+      this.rev = rev;
+      this.broadcast();
+    }
+    return json({ ok: true, rev: this.rev });
+  }
+
+  /** The sender of a direct file uploads it after all: it becomes a streaming upload of `chunks` parts. */
+  async relay(id, chunks) {
+    if (chunks < 1 || chunks > LIMITS.maxChunks) return err(400, 'bad chunk count');
+    const rev = this.rev + 1;
+    const out = this.ctx.storage.transactionSync(() => {
+      const row = this.sql.exec('SELECT chunks FROM clips WHERE id = ?', id).toArray()[0];
+      if (!row) return { fail: err(404, 'no such clip') };
+      if (row.chunks) return { same: true };
+      this.sql.exec('UPDATE clips SET chunks = ?, uploading = 1, blob = ?, rev = ? WHERE id = ?', chunks, chunks * LIMITS.maxChunkBody, rev, id);
+      this.evict(id);
+      this.saveRev(rev);
+      return {};
+    });
+    if (out.fail) return out.fail;
+    if (!out.same) {
+      this.rev = rev;
+      await this.scheduleAlarm();
+      this.broadcast();
+    }
+    return json({ ok: true, rev: this.rev });
   }
 
   /** The last chunk of a streaming upload is in: check it's complete and record its real size. */
@@ -442,8 +491,14 @@ export class Vault extends DurableObject {
     if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return err(426, 'expected a WebSocket upgrade');
     if (this.ctx.getWebSockets().length >= LIMITS.maxSockets) return err(429, 'too many connected devices', 'busy');
     const pair = new WebSocketPair();
+    // Each connection gets a random id for this session only, so devices online at the
+    // same time can find each other for direct transfers. It says nothing about the device.
+    const peer = crypto.randomUUID();
+    const others = this.ctx.getWebSockets().map(peerOf).filter(Boolean);
     this.ctx.acceptWebSocket(pair[1]);
-    pair[1].send(JSON.stringify({ rev: this.rev }));
+    pair[1].serializeAttachment({ peer });
+    pair[1].send(JSON.stringify({ rev: this.rev, peer, peers: others }));
+    this.send({ joined: peer }, pair[1]);
     // The client offered ['twinpaste', <secret>]; a browser requires one of them echoed back.
     return new Response(null, { status: 101, webSocket: pair[0], headers: { 'Sec-WebSocket-Protocol': 'twinpaste' } });
   }
@@ -454,24 +509,45 @@ export class Vault extends DurableObject {
   }
 
   /** Upload progress also travels as `{ up: clipId, have: chunksStored }`, without a rev bump. */
-  send(message) {
+  send(message, except = null) {
     const msg = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except) continue;
       try { ws.send(msg); } catch { /* socket is closing */ }
     }
   }
 
-  webSocketMessage() {
-    // Clients only ever send 'ping', which the runtime answers for us.
+  /**
+   * Relay for setting up direct transfers: `{ to, sig }` goes to one connection (or to
+   * every other one with to: '*') as `{ from, sig }`. `sig` is sealed with the vault key;
+   * the server only passes it on. ('ping' is answered by the runtime, not here.)
+   */
+  webSocketMessage(ws, data) {
+    if (typeof data !== 'string' || data.length > LIMITS.maxSignalChars) return;
+    let msg;
+    try { msg = JSON.parse(data); } catch { return; }
+    const from = peerOf(ws);
+    if (!from || typeof msg?.sig !== 'string' || typeof msg.to !== 'string') return;
+    const out = JSON.stringify({ from, to: msg.to, sig: msg.sig });
+    for (const other of this.ctx.getWebSockets()) {
+      if (other === ws || (msg.to !== '*' && peerOf(other) !== msg.to)) continue;
+      try { other.send(out); } catch { /* closing */ }
+    }
   }
 
   webSocketClose(ws) {
+    const peer = peerOf(ws);
     try { ws.close(1000, 'bye'); } catch { /* already closed */ }
+    if (peer) this.send({ left: peer }, ws);
   }
 
   webSocketError(ws) {
     try { ws.close(1011, 'error'); } catch { /* already closed */ }
   }
+}
+
+function peerOf(ws) {
+  try { return ws.deserializeAttachment()?.peer || null; } catch { return null; }
 }
 
 function noVault() {

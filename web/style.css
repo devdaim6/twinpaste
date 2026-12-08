@@ -368,6 +368,10 @@ input.search { margin: 0 0 12px; border-radius: var(--r-control); padding-inline
 .tag { padding: 0 8px; border-radius: var(--r-control); background: var(--raised); color: var(--text-2); font-size: 12px; line-height: 20px; font-weight: 500; }
 .pin-tag { background: var(--accent-soft); color: var(--accent); }
 .warn-tag { background: var(--warm-soft); color: var(--warm); }
+.direct-tag { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.switch { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; line-height: 20px; cursor: pointer; }
+.switch input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
+.switch + .fine { margin: 0; }
 
 /* Empty state: the pairing QR is the one bright thing on screen */
 .empty { text-align: center; color: var(--text-2); padding: 32px 16px 48px; }

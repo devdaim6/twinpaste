@@ -12,6 +12,7 @@ const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$
 
 export const CHUNK_BYTES = 1024 * 1024;
 export const MAX_FILE_BYTES = 25 * CHUNK_BYTES;
+export const MAX_DIRECT_BYTES = 64 * 1024 * CHUNK_BYTES; // 64 GB: direct transfers aren't stored, so only sanity applies
 export const MAX_TEXT_BYTES = 900_000; // longer text travels as a .txt file instead
 export const ONE_TIME_SECONDS = 600; // a one-time clip also self-destructs after 10 minutes
 const PARALLEL = 4;
@@ -255,6 +256,27 @@ export class VaultClient {
     }
   }
 
+  /**
+   * Announce a file that will travel directly between devices: the server gets only
+   * the encrypted header (with `direct: true`), and the file stays on this device.
+   */
+  offerFile({ name, mime, size, thumb }, { once = false } = {}) {
+    const chunks = Math.max(1, Math.ceil(size / CHUNK_BYTES));
+    const header = { kind: 'file', name: cleanName(name), mime: mime || 'application/octet-stream', size, chunks, direct: true };
+    if (thumb) header.thumb = thumb;
+    return this.post(header, { once });
+  }
+
+  /** Ask the device holding a direct file to upload it to the server, whenever it's next online. */
+  want(id) {
+    return this.json(`/api/clips/${id}`, { method: 'PATCH', json: { want: true } });
+  }
+
+  /** As the holder of a direct file: turn it into a normal upload (then sendFile with its id). */
+  relay(id, chunks) {
+    return this.json(`/api/clips/${id}`, { method: 'PATCH', json: { relay: chunks } });
+  }
+
   /** Indexes of the chunks the server holds for a clip (to resume a transfer). */
   async storedChunks(id, signal) {
     return (await retry(() => this.json(`/api/blobs/${id}`, { signal }), signal)).have;
@@ -382,6 +404,8 @@ async function openRecord(key, record) {
     error: false,
     uploading: !!record.uploading,
     have: Number(record.have) || 0,
+    stored: Number(record.chunks) > 0, // the server has (or is receiving) the file's chunks
+    wanted: !!record.wanted,
   };
   try {
     const header = await decryptClip(key, record.id, record.ct);
@@ -407,8 +431,9 @@ function validHeader(h) {
   if (h.kind === 'file') {
     return (
       typeof h.name === 'string' &&
-      Number.isInteger(h.size) && h.size >= 0 && h.size <= MAX_FILE_BYTES &&
-      Number.isInteger(h.chunks) && h.chunks >= 1 && h.chunks <= MAX_FILE_BYTES / CHUNK_BYTES &&
+      (h.direct === undefined || h.direct === true) &&
+      Number.isInteger(h.size) && h.size >= 0 && h.size <= (h.direct ? MAX_DIRECT_BYTES : MAX_FILE_BYTES) &&
+      Number.isInteger(h.chunks) && h.chunks === Math.max(1, Math.ceil(h.size / CHUNK_BYTES)) &&
       (h.thumb === undefined || (typeof h.thumb === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(h.thumb)))
     );
   }

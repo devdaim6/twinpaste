@@ -242,6 +242,66 @@ public class MainActivity extends Activity {
             }
         }
 
+        // Streaming save, for files too big to hand over in one piece (direct transfers have no size cap).
+
+        private final java.util.Map<Integer, Object[]> saves = new java.util.HashMap<>(); // id -> { Uri, OutputStream }
+        private int nextSave = 1;
+
+        /** Start writing a file to Downloads/Twinpaste. Returns an id for appendSave/finishSave, or 0. */
+        @JavascriptInterface
+        public synchronized int startSave(String name, String mime) {
+            try {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, mime != null ? mime : "application/octet-stream");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Twinpaste");
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1); // hidden from other apps until it's complete
+                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (uri == null) return 0;
+                OutputStream out = getContentResolver().openOutputStream(uri);
+                if (out == null) return 0;
+                int id = nextSave++;
+                saves.put(id, new Object[] { uri, out });
+                return id;
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        @JavascriptInterface
+        public synchronized boolean appendSave(int id, String base64) {
+            Object[] s = saves.get(id);
+            if (s == null) return false;
+            try {
+                ((OutputStream) s[1]).write(Base64.decode(base64, Base64.DEFAULT));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        /** Close the file. With ok = false (cancelled or failed) the partial file is deleted. */
+        @JavascriptInterface
+        public synchronized boolean finishSave(int id, boolean ok) {
+            Object[] s = saves.remove(id);
+            if (s == null) return false;
+            Uri uri = (Uri) s[0];
+            try {
+                ((OutputStream) s[1]).close();
+                if (!ok) {
+                    getContentResolver().delete(uri, null, null);
+                    return true;
+                }
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(uri, v, null, null);
+                return true;
+            } catch (Exception e) {
+                try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) { /* best effort */ }
+                return false;
+            }
+        }
+
         /** JSON array of shared items, or "" when there's nothing new. Each item is handed over once. */
         @JavascriptInterface
         public String takeShare() {

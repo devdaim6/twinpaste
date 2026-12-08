@@ -2,10 +2,11 @@ import {
   generateVaultKey, normalizeVaultKey, formatVaultKey, deriveVault, createLinkOffer, linkFingerprint, toB64, fromB64,
 } from './crypto.js';
 import {
-  VaultClient, serverInfo, pairingLink, linkRequestUrl, parsePairing, parseLinkRequest, takeLink, MAX_FILE_BYTES,
+  VaultClient, serverInfo, pairingLink, linkRequestUrl, parsePairing, parseLinkRequest, takeLink, MAX_FILE_BYTES, CHUNK_BYTES,
 } from './vault-client.js';
 import qrcode from './vendor/qrcode.mjs';
-import { pendingUploads, chunkStore, forgetChunks, keepChunksFor, clearTransfers } from './transfers.js';
+import { pendingUploads, heldFiles, chunkStore, forgetChunks, keepChunksFor, clearTransfers } from './transfers.js';
+import { Direct, DirectError } from './direct.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'twinpaste';
@@ -32,7 +33,11 @@ let pingTimer = 0;
 let pollTimer = 0;
 let uploads = Promise.resolve();
 let upload = null; // the file being sent now: { id, name, controller }
-const downloads = new Map(); // clip id -> { controller, p, promise }
+const downloads = new Map(); // clip id -> { controller, p, state, promise }
+let direct = null; // device-to-device transfers (direct.js)
+const held = new Map(); // direct files this device sent: id -> { blob, name, mime, chunks, thumb }
+const relaying = new Set();
+const HELD_PERSIST_MAX = 64 * 1024 * 1024; // bigger files are offered only while this page stays open
 let newKey = '';
 let offer = null; // pending "show a code" link offer on the setup screen
 
@@ -90,6 +95,8 @@ function sync() {
       const first = !loaded;
       loaded = true;
       render(first ? [] : fresh);
+      serveRequests();
+      if (!first) prefetchDirect(fresh);
       setStatus();
     } catch (e) {
       if (e.code === 'no_vault') return vaultGone('This vault no longer exists on the server.');
@@ -133,6 +140,7 @@ function connect() {
     if (e.data === 'pong') return;
     try {
       const msg = JSON.parse(e.data);
+      if (direct?.onSocket(msg)) return;
       if (msg.up) {
         // A file somebody is sending has grown: wake downloads waiting for it, update its progress.
         client.uploadProgress(msg.up);
@@ -149,6 +157,7 @@ function connect() {
   ws.onclose = (e) => {
     clearInterval(pingTimer);
     if (socket !== ws) return;
+    direct?.reset();
     socket = null;
     live = false;
     if (e.code === 4001) return vaultGone('This vault was deleted.');
@@ -196,6 +205,11 @@ function dropClip(id) {
   if (c?.url) URL.revokeObjectURL(c.url);
   clips.delete(id);
   forgetChunks(id);
+  dropHeld(id);
+}
+
+function dropHeld(id) {
+  if (held.delete(id)) heldFiles.remove(id);
 }
 
 // Send
@@ -246,10 +260,25 @@ function sendBytes(name, mime, bytes, { once = false } = {}) {
  * so a reload or a dropped connection resumes instead of starting over.
  */
 async function sendBlob(blob, name, mime, { once = false, resume = null } = {}) {
+  if (!resume) {
+    // Straight to the other device when one is online: nothing is stored on the server.
+    if (direct?.online) return sendDirect(blob, name, mime, { once });
+    const why = !direct?.supported ? "This browser can't send files directly"
+      : 'None of your other devices has Twinpaste open right now';
+    if (blob.size > MAX_FILE_BYTES) {
+      toast(`${why}. Files over ${fmtSize(MAX_FILE_BYTES)} only go directly, so open Twinpaste on the other device first.`);
+      return false;
+    }
+    if (!cfg.relay) {
+      toast(`${why}. Open it there and send again, or allow server storage in Settings.`);
+      return false;
+    }
+  }
   if (blob.size > MAX_FILE_BYTES) {
-    toast(`${name} is ${fmtSize(blob.size)}. Files can be up to ${fmtSize(MAX_FILE_BYTES)}.`);
+    toast(`${name} is ${fmtSize(blob.size)}. Files stored on the server can be up to ${fmtSize(MAX_FILE_BYTES)}.`);
     return false;
   }
+  if (resume) pendingUploads.put({ id: resume.id, blob, name, mime, once, thumb: resume.thumb, at: Date.now() });
   const mine = { id: resume?.id || null, name, controller: new AbortController(), p: 0 };
   upload = mine;
   showUpload();
@@ -303,6 +332,62 @@ function showUpload() {
   $('upload-label').textContent = navigator.onLine
     ? `Encrypting and sending ${upload.name}… ${pct}%`
     : `Waiting for a connection to finish ${upload.name}… ${pct}%`;
+}
+
+/**
+ * Send a file device to device. The server gets only the encrypted header, so the clip
+ * shows up everywhere; the file itself stays here until another device fetches it.
+ */
+async function sendDirect(blob, name, mime, { once = false } = {}) {
+  try {
+    const thumb = await makeThumb(blob);
+    const clip = await client.offerFile({ name, mime, size: blob.size, thumb }, { once });
+    const f = { id: clip.id, blob, name, mime, chunks: clip.header.chunks, thumb, at: Date.now() };
+    held.set(clip.id, f);
+    if (blob.size <= HELD_PERSIST_MAX) heldFiles.put(f); // survives a reload; huge files don't
+    addLocal({ ...clip, source: blob });
+    return true;
+  } catch (e) {
+    toast(`Couldn't send ${name}: ${e.message}`);
+    return false;
+  }
+}
+
+/** Another device couldn't get a direct file from us. If server storage is allowed, upload it. */
+async function relayHeld(id) {
+  const f = held.get(id);
+  if (!f || !cfg?.relay || relaying.has(id) || f.blob.size > MAX_FILE_BYTES) return;
+  relaying.add(id);
+  try {
+    await client.relay(id, f.chunks);
+    const run = () => sendBlob(f.blob, f.name, f.mime, { resume: { id, thumb: f.thumb } });
+    uploads = uploads.then(run, run);
+    if (await uploads) dropHeld(id);
+  } catch { /* the clip is gone; nothing to do */ } finally {
+    relaying.delete(id);
+  }
+}
+
+/** After a sync: answer requests for files we hold, and forget held files whose clip is gone. */
+function serveRequests() {
+  for (const id of held.keys()) {
+    const c = clips.get(id);
+    if (!c) dropHeld(id);
+    else if (c.stored) dropHeld(id); // it's on the server now
+    else if (c.wanted) relayHeld(id);
+  }
+}
+
+/** Fetch new small direct files right away while their sender is still online, so they're ready. */
+function prefetchDirect(ids) {
+  if (!direct?.online) return;
+  for (const id of ids) {
+    const c = clips.get(id);
+    if (c && !c.error && c.header.kind === 'file' && c.header.direct && !c.stored && !c.source && !c.header.once &&
+        c.header.size <= MAX_FILE_BYTES && !held.has(id)) {
+      getBlob(c, { wait: false }).catch(() => {});
+    }
+  }
 }
 
 /** Uploads cut off by a reload or a closed tab pick up where they stopped. */
@@ -391,34 +476,90 @@ function setBusy(busy) {
 // Clip actions
 
 /**
- * A file's bytes: from memory, from the file this device sent, or downloaded. A download
- * can start while the file is still uploading, can be stopped, and keeps its (encrypted)
- * chunks so pressing the button again continues where it left off.
+ * A file's contents as a Blob: from memory, from the file this device sent, straight
+ * from the device that sent it (direct), or from the server. Server downloads can start
+ * while the file is still uploading, can be stopped, and keep their encrypted chunks so
+ * pressing the button again continues where it left off.
  */
-async function getBytes(c) {
-  if (c.bytes) return c.bytes;
-  if (c.source) return (c.bytes = new Uint8Array(await c.source.arrayBuffer()));
+async function getBlob(c, { wait = true } = {}) {
+  if (c.blob) return c.blob;
+  if (c.source) return c.source;
   const running = downloads.get(c.id);
   if (running) return running.promise;
-  const dl = { controller: new AbortController(), p: 0 };
+  const dl = { controller: new AbortController(), p: 0, state: 'server' };
   downloads.set(c.id, dl);
-  dl.promise = client.download(c, {
-    signal: dl.controller.signal,
-    store: chunkStore(c.id),
-    onProgress: (p) => {
-      dl.p = p;
-      paintProgress(c);
-    },
-  }).then((bytes) => {
-    (clips.get(c.id) || c).bytes = bytes;
+  const paint = () => paintProgress(c);
+  dl.promise = (async () => {
+    const blob = c.header.direct ? await fetchDirect(c, dl, paint, wait) : await fromServer(c, dl, paint);
+    const cur = clips.get(c.id) || c;
+    cur.blob = blob;
     forgetChunks(c.id);
-    return bytes;
-  }).finally(() => {
+    return blob;
+  })().finally(() => {
     downloads.delete(c.id);
     render();
   });
   render();
   return dl.promise;
+}
+
+async function fromServer(c, dl, paint) {
+  dl.state = 'server';
+  const bytes = await client.download(c, {
+    signal: dl.controller.signal,
+    store: chunkStore(c.id),
+    onProgress: (p) => { dl.p = p; paint(); },
+  });
+  return new Blob([bytes], { type: c.header.mime });
+}
+
+/**
+ * A direct file: get it from the device that sent it while that device is online.
+ * If they can't connect, or it's offline, ask it to upload the file (it only does if
+ * its owner allowed server storage) and keep trying either way until stopped.
+ */
+async function fetchDirect(c, dl, paint, wait) {
+  const signal = dl.controller.signal;
+  let asked = false;
+  let canConnect = true;
+  for (;;) {
+    const cur = clips.get(c.id);
+    if (!cur) throw new Error('This clip was deleted.');
+    if (cur.stored) return fromServer(cur, dl, paint);
+    if (direct?.online && canConnect) {
+      const parts = [];
+      dl.state = 'find';
+      dl.p = 0;
+      paint();
+      try {
+        await direct.fetch(cur, {
+          signal,
+          onConnecting: () => { dl.state = 'direct'; paint(); },
+          onProgress: (p) => { dl.p = p; paint(); },
+          onChunk: (i, bytes) => { parts[i] = new Blob([bytes]); },
+        });
+        return new Blob(parts, { type: cur.header.mime });
+      } catch (e) {
+        if (!(e instanceof DirectError)) throw e;
+        if (e.kind === 'connect') {
+          canConnect = false; // these two networks won't connect directly; only the server can help
+          if (e.peer) direct.signal(e.peer, { t: 'relay', clip: c.id });
+        }
+      }
+    }
+    if (!wait) throw new DirectError('no_holder', 'Not available right now.');
+    if (!asked) {
+      asked = true;
+      client.want(c.id).catch(() => {});
+    }
+    dl.state = canConnect ? 'waiting' : 'blocked';
+    paint();
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, 5000);
+      signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Cancelled', 'AbortError')); }, { once: true });
+    });
+    await sync();
+  }
 }
 
 /** Update one clip's progress text in place (no full re-render while bytes stream). */
@@ -429,7 +570,14 @@ function paintProgress(c) {
 
 function progressText(c) {
   const dl = downloads.get(c.id);
-  if (dl) return `Downloading · ${Math.round(dl.p * 100)}%`;
+  const from = c.header?.from || 'the other device';
+  if (dl) {
+    if (dl.state === 'find') return `Looking for ${from}…`;
+    if (dl.state === 'direct') return `Receiving from ${from} · ${Math.round(dl.p * 100)}%`;
+    if (dl.state === 'waiting') return `Waiting for ${from} to open Twinpaste…`;
+    if (dl.state === 'blocked') return `Can't connect to ${from} directly. Waiting for it to upload…`;
+    return `Downloading · ${Math.round(dl.p * 100)}%`;
+  }
   if (c.uploading) {
     const p = c.progress ?? (c.header.chunks ? Math.min(1, (c.have || 0) / c.header.chunks) : 0);
     return `Uploading · ${Math.round(p * 100)}%`;
@@ -477,7 +625,7 @@ const canCopyImage = (c) => !bridge && 'ClipboardItem' in window && isImage(c);
 async function copyImage(c, button) {
   try {
     // Safari needs the ClipboardItem created during the click, so hand it a promise.
-    const png = getBytes(c).then((b) => toPng(new Blob([b], { type: c.header.mime })));
+    const png = getBlob(c).then((b) => toPng(new Blob([b], { type: c.header.mime })));
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
     flash(button, 'Copied');
     await burnIfOnce(c);
@@ -497,23 +645,40 @@ async function toPng(blob) {
 }
 
 async function saveFile(c) {
-  let bytes;
+  let blob;
   try {
-    bytes = await getBytes(c);
+    blob = await getBlob(c);
   } catch (e) {
     if (e.name === 'AbortError') return toast('Download stopped. Press it again to continue where it left off.');
     return toast(`Download failed: ${e.message}`);
   }
   if (bridge) {
-    toast(bridge.saveFile(c.header.name, c.header.mime, toB64(bytes)) ? 'Saved to Downloads/Twinpaste' : 'Save failed');
+    toast(await saveOnAndroid(c.header.name, c.header.mime, blob) ? 'Saved to Downloads/Twinpaste' : 'Save failed');
   } else {
-    if (!c.url) c.url = URL.createObjectURL(new Blob([bytes], { type: c.header.mime }));
+    if (!c.url) c.url = URL.createObjectURL(blob);
     const a = h('a', { href: c.url, download: c.header.name });
     document.body.append(a);
     a.click();
     a.remove();
   }
   await burnIfOnce(c);
+}
+
+/** Android: small files in one go, big ones a megabyte at a time so nothing has to hold them whole. */
+async function saveOnAndroid(name, mime, blob) {
+  if (blob.size <= MAX_FILE_BYTES || !bridge.startSave) {
+    return bridge.saveFile(name, mime, toB64(new Uint8Array(await blob.arrayBuffer()))) === true;
+  }
+  const id = bridge.startSave(name, mime);
+  if (!id) return false;
+  for (let off = 0; off < blob.size; off += CHUNK_BYTES) {
+    const part = new Uint8Array(await blob.slice(off, off + CHUNK_BYTES).arrayBuffer());
+    if (!bridge.appendSave(id, toB64(part))) {
+      bridge.finishSave(id, false);
+      return false;
+    }
+  }
+  return bridge.finishSave(id, true) === true;
 }
 
 async function burnIfOnce(c) {
@@ -611,6 +776,9 @@ function clipEl(c, fresh, newest) {
     h('time', { datetime: new Date(c.created).toISOString(), title: new Date(c.created).toLocaleString() }, ago(c.created)),
     c.pinned ? h('span', { class: 'tag pin-tag' }, 'Pinned') : null,
     once ? h('span', { class: 'tag warn-tag' }, 'One-time') : null,
+    !c.error && c.header.direct && !c.stored
+      ? h('span', { class: 'tag direct-tag', title: 'Sent device to device. The server never stored this file.' }, 'Direct')
+      : null,
   );
   const actions = h('div', { class: 'clip-actions' });
   let body;
@@ -1087,6 +1255,16 @@ function lockConnections() {
 async function start() {
   lockConnections();
   client = new VaultClient({ base: apiBase(), secret: cfg.secret, aes: cfg.aes, device: cfg.device });
+  const me = client;
+  direct = new Direct({
+    key: () => me.key(),
+    send: (m) => { if (socket?.readyState === 1) socket.send(JSON.stringify(m)); },
+    hasFile: (id) => held.get(id) || null,
+    readChunk: async (id, i) => new Uint8Array(await held.get(id).blob.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES).arrayBuffer()),
+    onRelay: (id) => relayHeld(id),
+  });
+  held.clear();
+  for (const f of await heldFiles.all()) if (f.blob instanceof Blob) held.set(f.id, f);
   $('setup').hidden = true;
   $('app').hidden = false;
   clearClips();
@@ -1099,6 +1277,7 @@ async function start() {
   await sync();
   if (!client) return;
   resumeUploads();
+  serveRequests();
   keepChunksFor(new Set(clips.keys()));
   await handleIncoming();
 }
@@ -1109,6 +1288,7 @@ function vaultGone(message) {
   upload?.controller.abort();
   for (const dl of downloads.values()) dl.controller.abort();
   clearTransfers();
+  held.clear();
   clearClips();
   for (const d of ['settings', 'pair']) if ($(d).open) $(d).close();
   showSetup(message);
@@ -1167,6 +1347,7 @@ window.onAndroidAction = async () => {
 
 async function openSettings() {
   $('set-device').value = cfg.device;
+  $('set-relay').checked = !!cfg.relay;
   $('set-server-field').hidden = !bridge;
   $('set-server').value = cfg.server || '';
   $('set-key').textContent = cfg.key;
@@ -1309,6 +1490,11 @@ function wire() {
 
   // Settings
   $('open-settings').addEventListener('click', openSettings);
+  $('set-relay').addEventListener('change', (e) => {
+    cfg.relay = e.target.checked;
+    saveCfg();
+    if (cfg.relay) serveRequests();
+  });
   $('set-device').addEventListener('change', (e) => {
     cfg.device = e.target.value.trim() || guessDevice();
     client.device = cfg.device;

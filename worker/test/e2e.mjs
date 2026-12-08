@@ -363,6 +363,47 @@ async function main() {
     ws.close();
   });
 
+  await test('online devices see each other and can pass sealed setup messages', async () => {
+    const open = (client) => new Promise((resolve, reject) => {
+      const ws = client.socket();
+      const inbox = [];
+      ws.onmessage = (e) => { if (e.data !== 'pong') inbox.push(JSON.parse(e.data)); };
+      ws.onopen = () => resolve({ ws, inbox });
+      ws.onerror = () => reject(new Error('socket failed'));
+    });
+    const until = async (fn) => { const t = Date.now(); while (!fn() && Date.now() - t < 3000) await sleep(20); assert.ok(fn()); };
+    const a = await open(laptop);
+    await until(() => a.inbox.some((m) => m.peer));
+    const aId = a.inbox.find((m) => m.peer).peer;
+    const b = await open(phone);
+    await until(() => b.inbox.some((m) => m.peer));
+    const hello = b.inbox.find((m) => m.peer);
+    assert.ok(hello.peers.includes(aId), 'the new device learns who is online');
+    await until(() => a.inbox.some((m) => m.joined === hello.peer));
+    b.ws.send(JSON.stringify({ to: aId, sig: 'c2VhbGVk' }));
+    await until(() => a.inbox.some((m) => m.sig === 'c2VhbGVk'));
+    assert.equal(a.inbox.find((m) => m.sig).from, hello.peer, 'the server stamps the sender');
+    b.ws.close();
+    await until(() => a.inbox.some((m) => m.left === hello.peer));
+    a.ws.close();
+  });
+
+  await test('a direct file stores only its header; a device can ask for it to be uploaded', async () => {
+    const offered = await laptop.offerFile({ name: 'direct.bin', mime: 'application/octet-stream', size: big.length });
+    let seen = (await phone.list()).clips.find((c) => c.id === offered.id);
+    assert.equal(seen.header.direct, true);
+    assert.equal(seen.stored, false);
+    assert.equal((await raw(credsA.secret, `/api/blobs/${offered.id}/0`)).status, 404, 'nothing on the server');
+    await phone.want(offered.id);
+    assert.equal((await laptop.list()).clips.find((c) => c.id === offered.id).wanted, true);
+    await laptop.relay(offered.id, 4);
+    await laptop.sendFile({ name: 'direct.bin', mime: 'application/octet-stream', bytes: big }, { id: offered.id });
+    seen = (await phone.list()).clips.find((c) => c.id === offered.id);
+    assert.equal(seen.stored, true);
+    assert.deepEqual(await phone.download(seen), big);
+    await laptop.remove(offered.id);
+  });
+
   await test('the WebSocket refuses a bad credential', async () => {
     const ws = new WebSocket(BASE.replace(/^http/, 'ws') + '/api/ws', ['twinpaste', 'x'.repeat(43)]);
     const opened = await new Promise((resolve) => {

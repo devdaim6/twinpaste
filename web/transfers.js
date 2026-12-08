@@ -11,10 +11,13 @@ let opening = null;
 function db() {
   if (!opening) {
     opening = new Promise((resolve, reject) => {
-      const req = indexedDB.open(NAME, 1);
-      req.onupgradeneeded = () => {
-        req.result.createObjectStore('uploads', { keyPath: 'id' });
-        req.result.createObjectStore('chunks');
+      const req = indexedDB.open(NAME, 2);
+      req.onupgradeneeded = (e) => {
+        if (e.oldVersion < 1) {
+          req.result.createObjectStore('uploads', { keyPath: 'id' });
+          req.result.createObjectStore('chunks');
+        }
+        if (e.oldVersion < 2) req.result.createObjectStore('held', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -47,6 +50,16 @@ export const pendingUploads = {
   all: async () => (await run('uploads', 'readonly', (s) => s.getAll())) || [],
 };
 
+/**
+ * Files this device sent directly, kept until the clip is gone or has been uploaded:
+ * { id, blob, name, mime, chunks, thumb, at }. Only this device has them.
+ */
+export const heldFiles = {
+  put: (f) => run('held', 'readwrite', (s) => s.put(f)),
+  remove: (id) => run('held', 'readwrite', (s) => s.delete(id)),
+  all: async () => (await run('held', 'readonly', (s) => s.getAll())) || [],
+};
+
 /** Where a download keeps its encrypted chunks: the `store` VaultClient.download takes. */
 export function chunkStore(id) {
   return {
@@ -65,6 +78,7 @@ export async function keepChunksFor(ids) {
 }
 
 export async function clearTransfers() {
+  await run('held', 'readwrite', (s) => s.clear());
   await run('uploads', 'readwrite', (s) => s.clear());
   await run('chunks', 'readwrite', (s) => s.clear());
 }

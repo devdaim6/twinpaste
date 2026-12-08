@@ -30,7 +30,9 @@ cd twinpaste
 
 - Works in any browser and installs as an app on iPhone, iPad, Mac, Windows and Linux. There is also an Android app and a command-line tool.
 - Clips reach your other devices over a WebSocket in about a tenth of a second.
-- Send files up to 25 MB, such as photos and PDFs. They are encrypted in 1 MB chunks, and images get a preview. Other devices can start downloading while a file is still uploading, either side can stop a transfer, and a dropped connection or reload picks up where it left off.
+- Files go straight from device to device when both have Twinpaste open, over an encrypted WebRTC connection. They are never stored on the server and have no size limit. Small files are fetched as soon as they arrive.
+- If you turn on server storage in Settings, a file can also reach a device that is offline: it's stored encrypted (up to 25 MB) and deleted after 7 days. Downloads can start while it uploads, either side can stop a transfer, and a dropped connection or reload picks up where it left off.
+- Files are encrypted in 1 MB chunks either way, and images get a preview.
 - Connect a phone by scanning a QR code with its camera. A new device can also show a code for a connected one to scan.
 - One-time clips suit passwords and login codes. They stay hidden until you reveal them and are deleted after the first copy, or after 10 minutes.
 - Pinned clips stay until you delete them. Everything else is deleted after 7 days. Search finds any clip by its text, file name or device.
