@@ -29,3 +29,9 @@ The web app has no build step: edit files in `web/` and reload. To build the And
 3. Describe what changed and why. Screenshots help for UI changes.
 
 Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## Releasing (maintainers)
+
+- To release the Android app, push a tag like `v1.2.0`. The Release workflow builds the APK and publishes a GitHub release with `clipvault-v1.2.0.apk`, `clipvault.apk` (the stable name the website links to) and `SHA256SUMS.txt`. To sign with your own key instead of the debug key, add the secrets listed at the top of `.github/workflows/release.yml`.
+- The website in `site/` is published to GitHub Pages whenever it changes on `main`.
+- To deploy to Cloudflare automatically, set the repository variable `DEPLOY_TO_CLOUDFLARE` to `true` and add the secrets listed in `.github/workflows/deploy-worker.yml`. The Worker then deploys on every push to `main`.

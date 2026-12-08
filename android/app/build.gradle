@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
+// Release signing comes from environment variables (set as GitHub Actions secrets).
+// Without them, release builds are signed with the debug key so they still install.
+def keystorePath = System.getenv('CLIPVAULT_KEYSTORE')
+def hasReleaseKey = keystorePath != null && file(keystorePath).exists()
+
 android {
     namespace 'dev.clipvault.app'
     compileSdk 36
@@ -10,16 +15,26 @@ android {
         applicationId 'dev.clipvault.app'
         minSdk 29          // Android 10+
         targetSdk 36
-        versionCode 1
-        versionName '1.0'
+        // CI passes these from the git tag, e.g. -PversionName=1.2.0 -PversionCode=42
+        versionCode((project.findProperty('versionCode') ?: '1') as int)
+        versionName project.findProperty('versionName') ?: '1.0.0'
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv('CLIPVAULT_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('CLIPVAULT_KEY_ALIAS')
+                keyPassword System.getenv('CLIPVAULT_KEY_PASSWORD')
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Signed with the debug key so the APK installs straight away.
-            // For Play Store distribution, create your own keystore instead.
-            signingConfig signingConfigs.debug
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
         }
     }
 

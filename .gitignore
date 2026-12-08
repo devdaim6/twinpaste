@@ -16,3 +16,4 @@ android/.idea/
 *.aab
 *.keystore
 *.jks
+_site/
