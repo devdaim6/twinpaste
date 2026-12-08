@@ -160,7 +160,7 @@
       - Two widths only: --max for visuals and grids, --read for text you read top to bottom.
       - Section intros are centred; content sits in one of the two widths, also centred.
       - Spacing comes from one 4px scale. Each layout only changes the role tokens below.
-      - Radius: controls 8px, cards and windows 12px, the phone frame 36px.
+      - Radius: buttons are pills, cards 24px, windows 16px, the Download panel 40px, the phone frame 36px.
     */
     :root {
       --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s7: 28px;
@@ -191,6 +191,8 @@
       --warm-tint: #fdeee8;
       --bezel: #1e2a44;
       --nav-bg: rgb(255 255 255 / 80%);
+      --band: #16213a;
+      --band-text: #c3cbde;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, Roboto, sans-serif;
       --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
       --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -207,7 +209,7 @@
         --bg: #121a2b; --stage: #18223a; --surface: #1d2840; --text: #e8ecf4; --text-2: #a7b0c2;
         --line: rgb(232 236 244 / 10%); --accent: #6cc9a1; --btn: #6cc9a1; --btn-ink: #0d2a1f;
         --btn-hover: #82d3b0; --tint: #1c3332; --warm: #f2957b; --warm-tint: #2e2430; --bezel: #2c3a5a;
-        --nav-bg: rgb(18 26 43 / 80%);
+        --nav-bg: rgb(18 26 43 / 80%); --band: #0c1322; --band-text: #b6bfd3;
       }
     }
 
@@ -237,7 +239,7 @@
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
       min-height: 48px; padding: 0 var(--s6);
-      border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
+      border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
       font-size: 16px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer;
       transition: background-color 150ms var(--ease), transform 120ms var(--ease);
     }
@@ -263,6 +265,7 @@
     .section { padding-block: var(--section); }
     .section:not(.tinted) + .section:not(.tinted) { padding-top: 0; }
     .tinted { background: var(--stage); }
+    @media (min-width: 1024px) { .tinted { border-radius: 40px; margin-inline: var(--s6); } }
     .intro { max-width: 640px; margin: 0 auto var(--head-gap); text-align: center; }
 
     /* Hero */
@@ -275,10 +278,36 @@
     }
     @media (min-width: 1024px) { .hero { padding-block: var(--s24) var(--s14); } }
 
+    /* Hero band: deep navy in both themes, curved bottom edge.
+       The curve between laptop and phone is the page's signature: the path a clip travels. */
+    .hero-band { position: relative; background: var(--band); color: #fff; overflow: hidden; isolation: isolate; }
+    .hero-band::after { content: ""; position: absolute; z-index: -1; left: -20%; right: -20%; bottom: -1px; height: clamp(56px, 9vw, 140px);
+      background: var(--bg); border-radius: 50% 50% 0 0 / 100% 100% 0 0; }
+    .hero-band .hero h1 { color: #fff; }
+    .hero-band .lede { color: var(--band-text); }
+    .hero-band .btn { border-color: rgb(255 255 255 / 28%); background: transparent; color: #fff; }
+    .hero-band .btn:hover { background: rgb(255 255 255 / 10%); }
+    .hero-band .btn.primary { background: #6cc9a1; color: #0d2a1f; border-color: transparent; }
+    .hero-band .btn.primary:hover { background: #82d3b0; }
+    .hero-band .stage { background: transparent; overflow: visible; }
+    .flow { display: none; }
+    @media (min-width: 1024px) {
+      .flow { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
+      .flow path { stroke: rgb(255 255 255 / 0%); stroke-width: 2; }
+      .flow .flow-dash { stroke: #6cc9a1; stroke-width: 2.5; stroke-dasharray: 2 10; stroke-linecap: round; }
+      .flow text { fill: #f2957b; font: 600 16px var(--sans); letter-spacing: 0.04em; }
+      .flow-dot { fill: #6cc9a1; stroke: var(--band); stroke-width: 4; }
+    }
+    @media (min-width: 1024px) { .hero-band .hero { padding-bottom: var(--s24); } }
+    @media (prefers-reduced-motion: no-preference) and (min-width: 1024px) {
+      .flow .flow-dash { animation: flow-dash 1.6s linear infinite; }
+    }
+    @keyframes flow-dash { to { stroke-dashoffset: -24; } }
+
     /* Product stage: the desktop app in a window, the phone in front of it */
     .stage { background: var(--stage); overflow: hidden; }
     .stage-inner { position: relative; padding-top: var(--s10); }
-    .window { display: none; margin: 0; border-radius: 12px; overflow: hidden; background: #fff;
+    .window { display: none; margin: 0; border-radius: 16px; overflow: hidden; background: #fff;
       border: 1px solid var(--line); box-shadow: 0 32px 64px -24px rgb(0 0 0 / 18%); }
     .window .chrome { display: flex; gap: var(--s2); padding: var(--s3) var(--s4); background: #fff; border-bottom: 1px solid rgb(0 0 0 / 7%); }
     .window .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #dcdcdf; }
@@ -329,7 +358,7 @@
 
     /* Feature grid: 1 column, then 2, then 3. Six cells, no empty slots at any size. */
     .bento { display: grid; grid-template-columns: 1fr; gap: var(--grid-gap); }
-    .cell { background: var(--stage); border-radius: 12px; padding: var(--card); display: flex; flex-direction: column; overflow: hidden; }
+    .cell { background: var(--stage); border-radius: 24px; padding: var(--card); display: flex; flex-direction: column; overflow: hidden; }
     .cell p { color: var(--text-2); margin: 0; font-size: 16px; line-height: 1.5; }
     .cell .icon { width: 28px; height: 28px; color: var(--accent); margin-bottom: var(--s5); flex: none; }
     .shot { margin: var(--s6) calc(-1 * var(--card)) calc(-1 * var(--card)); margin-top: auto; padding-top: var(--s6); }
@@ -444,6 +473,7 @@
   </header>
 
   <main>
+    <div class="hero-band">
     <section class="container hero">
       <h1><span class="line">Copy on one device.</span> <span class="line">Paste on all the others.</span></h1>
       <p class="lede">Open-source, end-to-end encrypted clipboard sync you host yourself. The server only ever sees ciphertext.</p>
@@ -462,7 +492,14 @@
         <figure class="phone">
           <img src="img/phone.png" width="780" height="1520" alt="Twinpaste on an iPhone, showing the same clips">
         </figure>
+        <svg class="flow" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+          <path id="flow-path" d="M470 -30 C 560 -175, 815 -175, 852 150" fill="none"/>
+          <path class="flow-dash" d="M470 -30 C 560 -175, 815 -175, 852 150" fill="none"/>
+          <text dy="-14"><textPath href="#flow-path" startOffset="46%" text-anchor="middle">end-to-end encrypted</textPath></text>
+          <circle r="9" class="flow-dot"><animateMotion dur="3.2s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.45 0 0.2 1"><mpath href="#flow-path"/></animateMotion></circle>
+        </svg>
       </div>
+    </div>
     </div>
 
     <section id="different" class="section">
@@ -692,6 +729,7 @@ twinpaste watch --copy</pre>
   <script>
     (function () {
       document.documentElement.classList.add('js');
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('.flow animateMotion').forEach(function (a) { a.remove(); });
 
       // Point repository links at this repo. On GitHub Pages the address is
       // <owner>.github.io/<repo>/, so read it from the URL; elsewhere use the meta tag.
