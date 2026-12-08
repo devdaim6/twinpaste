@@ -20,166 +20,308 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
   <style>
+    /*
+      Calm, Apple-like minimalism: system type (SF Pro on Apple devices), white and light-grey
+      surfaces, near-black primary buttons, and the brand green only for small accents.
+      Radius rule: controls 8px, cards and windows 12px, the phone frame 36px.
+    */
     :root {
-      --bg: #f7f4ee;
-      --surface: #fdfbf7;
-      --raised: #efe9df;
-      --text: #1f1b16;
-      --text-2: #5e554a;
-      --muted: #736a5e;
-      --line: rgb(31 27 22 / 12%);
+      --bg: #ffffff;
+      --stage: #f5f5f7;
+      --surface: #ffffff;
+      --text: #1d1d1f;
+      --text-2: #6e6e73;
+      --line: rgb(0 0 0 / 9%);
       --accent: #1f6b52;
-      --accent-ink: #fff;
+      --btn: #1d1d1f;
+      --btn-ink: #ffffff;
+      --btn-hover: #3a3a3c;
+      --tint: #edf3ef;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, Roboto, sans-serif;
       --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
-      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
       color-scheme: light dark;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #161513;
-        --surface: #1c1a18;
-        --raised: #262421;
-        --text: #efe9de;
-        --text-2: #aaa398;
-        --muted: #8f897f;
-        --line: rgb(239 233 222 / 12%);
+        --bg: #101011;
+        --stage: #18181a;
+        --surface: #1c1c1e;
+        --text: #f5f5f7;
+        --text-2: #a1a1a6;
+        --line: rgb(255 255 255 / 11%);
         --accent: #5fbf98;
-        --accent-ink: #0c1f18;
+        --btn: #f5f5f7;
+        --btn-ink: #1d1d1f;
+        --btn-hover: #d2d2d7;
+        --tint: #1d2a24;
       }
     }
+
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/26px var(--sans); }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
     a { color: inherit; }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    img { display: block; max-width: 100%; height: auto; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 
-    nav { display: flex; align-items: center; gap: 24px; height: 64px; }
-    .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; text-decoration: none; }
-    .brand img { width: 24px; height: 24px; }
-    nav .links { margin-left: auto; display: flex; align-items: center; gap: 24px; font-size: 15px; }
-    nav .links a { text-decoration: none; color: var(--text-2); transition: color 150ms var(--ease); }
-    nav .links a:hover { color: var(--text); }
+    /* Navigation */
+    .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; text-decoration: none; }
+    .brand img { width: 26px; height: 26px; }
+    .nav-links { margin-left: auto; display: flex; align-items: center; gap: 28px; font-size: 15px; }
+    .nav-links a { color: var(--text-2); text-decoration: none; transition: color 150ms var(--ease); }
+    .nav-links a:hover { color: var(--text); }
 
-    .button {
-      display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px;
-      border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
-      font-weight: 500; text-decoration: none; white-space: nowrap;
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px;
+      border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
+      font-size: 16px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer;
       transition: background-color 150ms var(--ease), transform 120ms var(--ease);
     }
-    .button:hover { background: var(--raised); }
-    .button:active { transform: scale(0.98); }
-    .button.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
-    .button.primary:hover { filter: brightness(1.08); }
-    nav .button { min-height: 36px; padding: 0 16px; color: var(--text); }
+    .btn:hover { background: var(--stage); }
+    .btn:active { transform: scale(0.98); }
+    .btn.primary { background: var(--btn); color: var(--btn-ink); border-color: transparent; }
+    .btn.primary:hover { background: var(--btn-hover); }
+    .btn.small { min-height: 36px; padding: 0 14px; font-size: 15px; }
+    .nav .btn { min-height: 36px; padding: 0 16px; font-size: 15px; color: var(--text); }
 
-    .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 64px; align-items: center; padding: 64px 0 96px; }
-    h1 { font-size: 56px; line-height: 1.05; letter-spacing: -0.03em; font-weight: 500; margin: 0 0 24px; text-wrap: balance; }
-    .lede { font-size: 19px; line-height: 30px; color: var(--text-2); max-width: 34rem; margin: 0 0 32px; }
+    /* Hero */
+    .hero { padding: 80px 0 64px; }
+    h1 {
+      font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.05; letter-spacing: -0.035em; font-weight: 600;
+      margin: 0 0 24px;
+    }
+    h1 .line { display: block; text-wrap: balance; }
+    .lede { font-size: clamp(1.1rem, 2vw, 1.3rem); line-height: 1.5; color: var(--text-2); max-width: 34rem; margin: 0 0 36px; }
     .actions { display: flex; gap: 12px; flex-wrap: wrap; }
-    .meta { margin-top: 24px; font: 13px/20px var(--mono); color: var(--muted); }
-    .meta i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; }
 
-    .device {
-      justify-self: center; width: min(340px, 100%); aspect-ratio: 390 / 760; overflow: hidden;
-      border-radius: 40px; border: 10px solid #1f1b16; background: #f7f4ee;
-      box-shadow: 0 24px 48px rgb(31 27 22 / 14%);
+    /* Product stage: the desktop app in a minimal window, the phone in front of it */
+    .stage { background: var(--stage); overflow: hidden; }
+    .stage-inner { position: relative; padding-top: 64px; padding-bottom: 72px; }
+    .window {
+      margin: 0; width: 82%; border-radius: 12px; overflow: hidden; background: #fff;
+      border: 1px solid var(--line); box-shadow: 0 30px 60px -20px rgb(0 0 0 / 18%);
     }
-    .device img { display: block; width: 100%; }
+    .window .chrome { display: flex; gap: 8px; padding: 12px 14px; background: #fff; border-bottom: 1px solid rgb(0 0 0 / 7%); }
+    .window .chrome i { width: 11px; height: 11px; border-radius: 50%; background: #dcdcdf; }
+    .phone {
+      position: absolute; right: 24px; bottom: 32px; width: 27%; margin: 0;
+      border-radius: 36px; border: 9px solid #1d1d1f; overflow: hidden; background: #f7f4ee;
+      box-shadow: 0 30px 60px -16px rgb(0 0 0 / 30%);
+    }
 
-    section { padding: 80px 0; border-top: 1px solid var(--line); }
-    h2 { font-size: 32px; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 16px; }
-    .section-lede { color: var(--text-2); max-width: 40rem; margin: 0 0 48px; }
-    .or { color: var(--muted); font-size: 14px; margin: 32px 0 12px; }
+    /* Sections */
+    .section { padding: 112px 0; }
+    h2 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 600; margin: 0 0 16px; max-width: 24ch; text-wrap: balance; }
+    .section-lede { color: var(--text-2); font-size: 19px; max-width: 36rem; margin: 0 0 56px; }
+    h3 { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px; }
 
-    .features { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; margin: 0; padding: 0; list-style: none; }
-    .features li { display: grid; grid-template-columns: 112px 1fr; gap: 16px; }
-    .features b { font: 500 13px/26px var(--mono); color: var(--muted); }
-    .features span { color: var(--text-2); }
+    /* Feature bento: 6 cells, no empty slots */
+    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .cell { background: var(--stage); border-radius: 12px; padding: 32px; display: flex; flex-direction: column; overflow: hidden; }
+    .cell p { color: var(--text-2); margin: 0; font-size: 16px; line-height: 1.5; }
+    .cell .icon { width: 28px; height: 28px; color: var(--accent); margin-bottom: 20px; }
+    .cell.live { grid-column: span 2; }
+    .cell.qr { grid-row: span 2; }
+    .cell.pin { grid-column: span 2; }
+    .shot { margin: 28px -32px -32px; border-top: 1px solid var(--line); background: #fff; }
+    .shot img { width: 100%; height: 220px; object-fit: cover; }
+    .cell.live .shot img { object-position: 50% 42%; }
+    .cell.once .shot img { height: 168px; object-position: 50% 100%; }
+    .qr-code { margin-top: auto; padding-top: 32px; }
+    .qr-code svg { display: block; width: 100%; max-width: 220px; color: #1d1d1f; background: #fff; border-radius: 12px; padding: 14px; }
+    .qr-code p { margin-top: 12px; font-size: 14px; }
 
-    .crypto { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: start; }
+    /* Security: text and the real key diagram */
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+    .split p { color: var(--text-2); margin: 0 0 16px; }
+    .split p strong { color: var(--text); font-weight: 600; }
     pre, code { font-family: var(--mono); }
-    pre {
-      margin: 0; padding: 24px; overflow-x: auto; border-radius: 14px; border: 1px solid var(--line);
-      background: var(--surface); font-size: 13.5px; line-height: 22px;
-    }
-    .crypto p { color: var(--text-2); margin: 0 0 16px; }
-    .crypto p strong { color: var(--text); font-weight: 500; }
+    code { font-size: 0.92em; }
+    pre { margin: 0; padding: 28px; border-radius: 12px; background: var(--stage); font-size: 13.5px; line-height: 1.75; overflow-x: auto; }
 
-    ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 0 0 32px; display: grid; gap: 16px; max-width: 44rem; }
-    ol.steps li { counter-increment: step; display: grid; grid-template-columns: 32px 1fr; gap: 12px; color: var(--text-2); }
-    ol.steps li::before {
-      content: counter(step); display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px;
-      border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; font: 12px var(--mono); color: var(--text);
+    /* Setup */
+    .steps { list-style: none; counter-reset: step; margin: 0 0 40px; padding: 0; display: grid; gap: 20px; max-width: 40rem; }
+    .steps li { counter-increment: step; display: grid; grid-template-columns: 36px 1fr; gap: 12px; color: var(--text-2); }
+    .steps li::before {
+      content: counter(step); display: grid; place-items: center; width: 26px; height: 26px; margin-top: 1px;
+      border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; font: 13px var(--mono); color: var(--text);
     }
-    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 48px; }
-    .two h3 { font-size: 17px; font-weight: 500; margin: 0 0 12px; }
-    .two p { color: var(--text-2); margin: 0 0 16px; }
+    .or { color: var(--text-2); font-size: 15px; margin: 48px 0 12px; }
 
-    footer { padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; gap: 24px; flex-wrap: wrap; }
+    /* Downloads: live list from the GitHub releases API */
+    .download { background: var(--stage); }
+    .releases { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: 12px; border: 1px solid var(--line); }
+    .release { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; padding: 20px 24px; }
+    .release + .release { border-top: 1px solid var(--line); }
+    .release .ver { font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 10px; }
+    .release .meta { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .release .meta a { color: var(--text-2); }
+    .tag { font-size: 12px; line-height: 16px; font-weight: 500; padding: 4px 10px; border-radius: 999px; background: var(--tint); color: var(--accent); }
+    .skeleton { height: 16px; border-radius: 4px; background: var(--stage); }
+    .skeleton.w1 { width: 120px; margin-bottom: 8px; } .skeleton.w2 { width: 220px; height: 12px; }
+    .release-note { color: var(--text-2); font-size: 15px; padding: 24px; margin: 0; }
+    .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    .platform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
+    .platform p { color: var(--text-2); margin: 0 0 16px; font-size: 16px; }
+    .platform pre { padding: 16px; background: var(--stage); }
+
+    /* Comparison table */
+    .compare { width: 100%; border-collapse: collapse; font-size: 16px; }
+    .compare th, .compare td { text-align: left; vertical-align: top; padding: 18px 16px; border-bottom: 1px solid var(--line); }
+    .compare thead th { font-size: 14px; font-weight: 600; color: var(--text-2); padding-top: 0; }
+    .compare thead th:last-child { color: var(--accent); }
+    .compare tbody th { font-weight: 600; width: 26%; }
+    .compare td { color: var(--text-2); width: 37%; }
+    .compare td:last-child { color: var(--text); font-weight: 500; }
+    .compare tr > :first-child { padding-left: 0; }
+
+    /* FAQ: plain disclosure rows, no boxes */
+    .faq { max-width: 46rem; border-top: 1px solid var(--line); }
+    .faq details { border-bottom: 1px solid var(--line); }
+    .faq summary {
+      list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 24px;
+      min-height: 64px; font-size: 18px; font-weight: 500;
+    }
+    .faq summary::-webkit-details-marker { display: none; }
+    .faq summary::after { content: "+"; font: 400 24px/1 var(--sans); color: var(--text-2); transition: transform 200ms var(--ease); }
+    .faq details[open] summary::after { transform: rotate(45deg); }
+    .faq details p { color: var(--text-2); margin: 0 0 24px; max-width: 40rem; }
+
+    .gh { gap: 8px; }
+    .gh .icon { width: 16px; height: 16px; }
+    .stars { font-variant-numeric: tabular-nums; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--line); color: var(--text-2); }
+
+    footer { display: flex; gap: 24px; flex-wrap: wrap; padding: 32px 24px 48px; color: var(--text-2); font-size: 14px; }
     footer a { color: var(--text-2); }
 
-    @media (max-width: 860px) {
-      .hero, .crypto, .two, .features { grid-template-columns: 1fr; }
-      .hero { gap: 48px; padding: 40px 0 64px; }
-      h1 { font-size: 40px; }
-      nav .links a:not(.button) { display: none; }
-      .features li { grid-template-columns: 1fr; gap: 4px; }
-      section { padding: 56px 0; }
-      pre { font-size: 12px; line-height: 20px; padding: 16px; }
+    /* Content fades in as it enters the viewport; only when JS runs and motion is welcome */
+    @media (prefers-reduced-motion: no-preference) {
+      .js .reveal { opacity: 0; transform: translateY(12px); transition: opacity 600ms var(--ease), transform 600ms var(--ease); }
+      .js .reveal.in { opacity: 1; transform: none; }
     }
-    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+    @media (max-width: 860px) {
+      .nav-links a:not(.btn) { display: none; }
+      .hero { padding: 48px 0 40px; }
+      .section { padding: 72px 0; }
+      .stage-inner { padding-top: 40px; padding-bottom: 0; }
+      .window { display: none; }
+      .phone { position: static; width: min(280px, 78%); margin: 0 auto; border-bottom: 0; border-radius: 36px 36px 0 0; }
+      .bento, .split, .platforms { grid-template-columns: 1fr; }
+      .cell.live, .cell.pin { grid-column: auto; }
+      .cell.qr { grid-row: auto; }
+      .cell { padding: 24px; }
+      .shot { margin: 24px -24px -24px; }
+      .release { grid-template-columns: 1fr; }
+      .compare thead { display: none; }
+      .compare tr { display: block; padding: 16px 0; border-bottom: 1px solid var(--line); }
+      .compare th, .compare td { display: block; width: auto; border: 0; padding: 4px 0; }
+      .compare td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--text-2); font-weight: 400; margin-top: 8px; }
+      .compare td:last-child::before { color: var(--accent); }
+      pre { font-size: 12px; padding: 20px; }
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <nav>
-      <a class="brand" href="#"><img src="img/icon.svg" alt="">Twinpaste</a>
-      <div class="links">
-        <a href="#features">Features</a>
-        <a href="#security">Security</a>
-        <a href="#setup">Set up</a>
-        <a class="button" data-gh="" href="#">GitHub</a>
-      </div>
+  <header class="wrap nav">
+    <a class="brand" href="#"><img src="img/icon.svg" alt="">Twinpaste</a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#security">Security</a>
+      <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
+      <a class="btn gh" data-gh="" href="https://github.com/devdaim6/twinpaste"><svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z"/></svg>GitHub<span class="stars" id="stars" hidden></span></a>
     </nav>
+  </header>
 
-    <header class="hero">
-      <div>
-        <h1>Copy on one device. Paste on all the others.</h1>
-        <p class="lede">Twinpaste is an open-source clipboard you host yourself, free, on Cloudflare. Text, links and files are encrypted on your device before they leave it, so the server only ever stores ciphertext.</p>
-        <div class="actions">
-          <a class="button primary" href="#setup">Deploy your own</a>
-          <a class="button" data-gh="/releases/latest/download/twinpaste.apk" href="#">Download for Android</a>
-        </div>
-        <p class="meta"><i></i>MIT licensed · web, iPhone, Android and the command line</p>
+  <main>
+    <section class="wrap hero">
+      <h1><span class="line">Copy on one device.</span> <span class="line">Paste on all the others.</span></h1>
+      <p class="lede">An open-source clipboard you host yourself. Everything is encrypted on your device, so the server only sees ciphertext.</p>
+      <div class="actions">
+        <a class="btn primary" href="#setup">Deploy your own</a>
+        <a class="btn" href="#download">Download for Android</a>
       </div>
-      <div class="device"><img src="img/phone.png" alt="Twinpaste on a phone, showing recent clips from a laptop"></div>
-    </header>
-  </div>
+    </section>
 
-  <section id="features">
-    <div class="wrap">
-      <h2>What it does</h2>
-      <p class="section-lede">Move text, links and files between your own devices, without handing what you copy to someone else's server.</p>
-      <ul class="features">
-        <li><b>Live</b><span>A clip sent from your laptop shows up on your phone about a tenth of a second later, over a WebSocket.</span></li>
-        <li><b>Files</b><span>Photos, PDFs and anything else up to 25 MB, encrypted in 1 MB chunks. Images get a preview.</span></li>
-        <li><b>QR pairing</b><span>Point your phone's camera at the code on your laptop and tap Open vault. A new device can also show a code for a connected one to scan.</span></li>
-        <li><b>One-time</b><span>For passwords and login codes. Hidden until you reveal it, deleted after the first copy or after 10 minutes.</span></li>
-        <li><b>Pin, search</b><span>Pinned clips stay until you delete them. Everything else is deleted after 7 days.</span></li>
-        <li><b>Android</b><span>Send to Twinpaste from the share sheet or the menu for selected text, or from a Quick Settings tile.</span></li>
-      </ul>
+    <div class="stage">
+      <div class="wrap stage-inner">
+        <figure class="window">
+          <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img src="img/desktop.png" width="1200" height="860" alt="Twinpaste in a desktop browser, showing clips from a MacBook, a Pixel and an iPhone">
+        </figure>
+        <figure class="phone">
+          <img src="img/phone.png" width="780" height="1520" alt="Twinpaste on an iPhone, showing the same clips">
+        </figure>
+      </div>
     </div>
-  </section>
 
-  <section id="security">
-    <div class="wrap crypto">
-      <div>
-        <h2>The server can't read your clips</h2>
-        <p>Your <strong>vault key</strong> is 24 random characters. Each device turns it into two values. One encrypts every clip and file with AES-256-GCM and never leaves the device. The other identifies your vault to the server, which keeps only its hash.</p>
-        <p>Pairing links carry the key after the <code>#</code> in the address, a part browsers never send to a server. When a new device shows a code instead, the key is sent to it through a one-time key exchange, and both screens show a matching six-digit code to check.</p>
-        <p>The server sees sizes and timestamps, never text, file names or device names. <a data-gh="/blob/main/SECURITY.md" href="#">SECURITY.md</a> covers the design and its limits.</p>
+    <section id="different" class="wrap section">
+      <h2 class="reveal">How it's different.</h2>
+      <p class="section-lede reveal">Most clipboard sync services keep your clips on their own servers. Twinpaste runs on yours, and even that server can't read what you copy.</p>
+      <table class="compare reveal">
+        <thead>
+          <tr><td></td><th scope="col">A typical hosted service</th><th scope="col">Twinpaste</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Where clips are stored</th><td data-label="A typical hosted service">The company's servers</td><td data-label="Twinpaste">Your own free Cloudflare account</td></tr>
+          <tr><th scope="row">Who can read them</th><td data-label="A typical hosted service">Whoever runs the servers, unless the service encrypts end to end</td><td data-label="Twinpaste">Only your devices. The server stores ciphertext</td></tr>
+          <tr><th scope="row">Can you check the code</th><td data-label="A typical hosted service">Usually not</td><td data-label="Twinpaste">Yes, it's open source under the MIT license</td></tr>
+          <tr><th scope="row">Account and price</th><td data-label="A typical hosted service">An account, sometimes a subscription</td><td data-label="Twinpaste">No account with us, and the free plan is enough</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="features" class="wrap section" style="padding-top: 0">
+      <h2 class="reveal">Your clipboard, on every device you own.</h2>
+      <p class="section-lede reveal">Works in any browser, installs like an app on iPhone and computers, and has an Android app and a command-line tool.</p>
+      <div class="bento">
+        <article class="cell live reveal">
+          <h3>Live sync</h3>
+          <p>A clip you send shows up on your other devices about a tenth of a second later.</p>
+          <div class="shot"><img src="img/desktop.png" alt="" loading="lazy"></div>
+        </article>
+        <article class="cell qr reveal">
+          <h3>Pair with a QR code</h3>
+          <p>Point your phone's camera at the code on your computer and tap Open vault. No account to create.</p>
+          <div class="qr-code"><svg viewBox="-2 -2 33 33" shape-rendering="crispEdges" role="img" aria-label="QR code that opens this page"><path fill="currentColor" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM13 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM19 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM10 3h1v1h-1zM15 3h1v1h-1zM16 3h1v1h-1zM17 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM16 4h1v1h-1zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM18 5h1v1h-1zM19 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM16 7h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM15 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h1v1h-1zM28 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM7 9h1v1h-1zM10 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM16 9h1v1h-1zM17 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM28 9h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM17 10h1v1h-1zM20 10h1v1h-1zM23 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM28 11h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM20 12h1v1h-1zM25 12h1v1h-1zM26 12h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM19 13h1v1h-1zM22 13h1v1h-1zM26 13h1v1h-1zM27 13h1v1h-1zM28 13h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM11 14h1v1h-1zM14 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM24 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM23 15h1v1h-1zM24 15h1v1h-1zM27 15h1v1h-1zM0 16h1v1h-1zM1 16h1v1h-1zM3 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM19 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM24 16h1v1h-1zM25 16h1v1h-1zM27 16h1v1h-1zM2 17h1v1h-1zM3 17h1v1h-1zM5 17h1v1h-1zM7 17h1v1h-1zM10 17h1v1h-1zM13 17h1v1h-1zM15 17h1v1h-1zM17 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM25 17h1v1h-1zM26 17h1v1h-1zM27 17h1v1h-1zM0 18h1v1h-1zM2 18h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM20 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM4 19h1v1h-1zM5 19h1v1h-1zM11 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM19 19h1v1h-1zM21 19h1v1h-1zM26 19h1v1h-1zM1 20h1v1h-1zM3 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM9 20h1v1h-1zM10 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM25 20h1v1h-1zM26 20h1v1h-1zM8 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM8 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM13 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM12 23h1v1h-1zM16 23h1v1h-1zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM27 23h1v1h-1zM28 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM11 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM26 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM8 25h1v1h-1zM9 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM14 25h1v1h-1zM15 25h1v1h-1zM16 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM12 26h1v1h-1zM18 26h1v1h-1zM20 26h1v1h-1zM21 26h1v1h-1zM23 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM15 27h1v1h-1zM18 27h1v1h-1zM20 27h1v1h-1zM24 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM12 28h1v1h-1zM15 28h1v1h-1zM18 28h1v1h-1zM20 28h1v1h-1zM22 28h1v1h-1zM27 28h1v1h-1z"/></svg><p>This one opens this page on your phone.</p></div>
+        </article>
+        <article class="cell reveal">
+          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-42.34-77.66a8,8,0,0,1-11.32,11.32L136,139.31V184a8,8,0,0,1-16,0V139.31l-10.34,10.35a8,8,0,0,1-11.32-11.32l24-24a8,8,0,0,1,11.32,0Z"/></svg>
+          <h3>Files up to 25 MB</h3>
+          <p>Photos, PDFs and anything else, encrypted in 1 MB chunks. Images get a preview.</p>
+        </article>
+        <article class="cell once reveal">
+          <h3>One-time clips</h3>
+          <p>For passwords and login codes. Hidden until revealed, deleted after the first copy.</p>
+          <div class="shot"><img src="img/phone.png" alt="" loading="lazy"></div>
+        </article>
+        <article class="cell reveal">
+          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M176,148a12,12,0,1,1-12-12A12,12,0,0,1,176,148ZM92,136a12,12,0,1,0,12,12A12,12,0,0,0,92,136Zm148,24v24a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V161.13A113.38,113.38,0,0,1,51.4,78.72L26.34,53.66A8,8,0,0,1,37.66,42.34L63.82,68.5a111.43,111.43,0,0,1,128.55-.19l26-26a8,8,0,0,1,11.32,11.32L204.82,78.5c.75.71,1.5,1.43,2.24,2.17A111.25,111.25,0,0,1,240,160Zm-16,0a96,96,0,0,0-96-96h-.34C74.91,64.18,32,107.75,32,161.13V184H224Z"/></svg>
+          <h3>Made for Android too</h3>
+          <p>Send from the share sheet, the menu for selected text, or a Quick Settings tile.</p>
+        </article>
+        <article class="cell pin reveal">
+          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37ZM224,92.69h0l-57.27,57.46a8,8,0,0,0-1.49,9.22c9.46,18.93-1.8,38.59-9.34,48.62L48,100.08c12.08-9.74,23.64-12.31,32.48-12.31A40.13,40.13,0,0,1,96.81,91a8,8,0,0,0,9.25-1.51L163.32,32,224,92.68Z"/></svg>
+          <h3>Pin and search</h3>
+          <p>Pinned clips stay until you delete them. Everything else is deleted after 7 days, and search finds any clip by its text, file name or device.</p>
+        </article>
       </div>
-      <pre aria-label="How the vault key is used">vault key   7K2M-QX9D-4HNB-W8TC-…
+    </section>
+
+    <section id="security" class="section" style="padding-top: 0">
+      <div class="wrap split">
+        <div class="reveal">
+          <h2>The server can't read your clips.</h2>
+          <p>Your <strong>vault key</strong> is 24 random characters. Each device turns it into two values. One encrypts every clip and file with AES-256-GCM and never leaves the device. The other identifies your vault to the server, which keeps only its hash.</p>
+          <p>Pairing links carry the key after the <code>#</code> in the address, a part browsers never send to a server. The server sees sizes and timestamps, never text, file names or device names.</p>
+          <p><a data-gh="/blob/main/SECURITY.md" href="https://github.com/devdaim6/twinpaste/blob/main/SECURITY.md">Read the security design</a></p>
+        </div>
+        <pre class="reveal" aria-label="How the vault key is used">vault key   7K2M-QX9D-4HNB-W8TC-…
      │
      │  PBKDF2-SHA256, 210,000 rounds
      ▼
@@ -188,63 +330,194 @@
            └─ vault secret ─► server keeps its hash
 
  clip ──AES-256-GCM──► ciphertext ──► server</pre>
-    </div>
-  </section>
+      </div>
+    </section>
 
-  <section id="setup">
-    <div class="wrap">
-      <h2>Set it up in five minutes</h2>
-      <p class="section-lede">You need a free Cloudflare account. No credit card, no terminal, no database to create.</p>
-      <ol class="steps">
-        <li><span>Press Deploy to Cloudflare. It copies Twinpaste into your GitHub account and deploys it to your own free plan.</span></li>
+    <section id="setup" class="wrap section" style="padding-top: 0">
+      <h2 class="reveal">Running in five minutes.</h2>
+      <p class="section-lede reveal">You need a free Cloudflare account. No credit card, no terminal, no database to create.</p>
+      <ol class="steps reveal">
+        <li><span>Press Deploy your own. Cloudflare copies Twinpaste into your GitHub account and deploys it to your own free plan.</span></li>
         <li><span>Open the address it gives you on your computer and press Open vault. Save the vault key in your password manager.</span></li>
         <li><span>Scan the QR code with your phone. On iPhone, tap Share, then Add to Home Screen.</span></li>
       </ol>
-      <div class="actions">
-        <a class="button primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/devdaim6/twinpaste">Deploy to Cloudflare</a>
-      </div>
+      <a class="btn primary reveal" href="https://deploy.workers.cloudflare.com/?url=https://github.com/devdaim6/twinpaste">Deploy your own</a>
       <p class="or">Prefer a terminal? With Node.js 22 or newer:</p>
       <pre><span class="clone">git clone https://github.com/devdaim6/twinpaste.git</span>
 cd twinpaste
 ./deploy.sh</pre>
-      <div class="two">
-        <div>
-          <h3>Android</h3>
-          <p>Install the APK from the latest release, enter your server address once, then scan a code from another device.</p>
-          <a class="button" data-gh="/releases/latest" href="#">Latest release</a>
-        </div>
-        <div>
-          <h3>Command line</h3>
-          <pre>cd cli &amp;&amp; npm link
-twinpaste login "https://your-server/#k=…"
+    </section>
+
+    <section id="download" class="section download">
+      <div class="wrap">
+        <h2 class="reveal">Download.</h2>
+        <p class="section-lede reveal">The Android app needs Android 10 or newer. Every release is built from this repository by GitHub Actions.</p>
+        <ul class="releases reveal" id="releases" aria-live="polite">
+          <li class="release" aria-hidden="true"><div><div class="skeleton w1"></div><div class="skeleton w2"></div></div></li>
+          <li class="release" aria-hidden="true"><div><div class="skeleton w1"></div><div class="skeleton w2"></div></div></li>
+        </ul>
+        <noscript><p class="release-note"><a href="https://github.com/devdaim6/twinpaste/releases">See all releases on GitHub</a></p></noscript>
+        <div class="platforms">
+          <div class="platform reveal">
+            <h3>iPhone, iPad and computers</h3>
+            <p>No download. Open your server's address and add it to your Home Screen or Dock.</p>
+            <a class="btn small" href="#setup">Set up your server</a>
+          </div>
+          <div class="platform reveal">
+            <h3>Command line</h3>
+            <p>Send and receive clips from scripts and terminals, with Node.js 22.</p>
+            <pre>cd cli &amp;&amp; npm link
 twinpaste watch --copy</pre>
+          </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
+    <section id="faq" class="wrap section">
+      <h2 class="reveal">Questions.</h2>
+      <div class="faq reveal">
+        <details>
+          <summary>Is it really free?</summary>
+          <p>Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan, which allows 100,000 requests a day. A day of heavy clipboard use is a few thousand.</p>
+        </details>
+        <details>
+          <summary>What happens if I lose my vault key?</summary>
+          <p>Nobody can recover it, not even your server, because only your devices ever had it. While any device is still connected, the key is in its Settings. If none is, set <code>MAX_VAULTS</code> to 2 in <code>wrangler.toml</code>, deploy again and create a new vault.</p>
+        </details>
+        <details>
+          <summary>Is there an iPhone app?</summary>
+          <p>It's a web app. Open your server's address in Safari, tap Share, then Add to Home Screen, and it opens full screen like any other app. There is no App Store version.</p>
+        </details>
+        <details>
+          <summary>How many devices can I connect?</summary>
+          <p>As many as you like. Up to 32 at a time get updates instantly; any more still sync every few seconds.</p>
+        </details>
+        <details>
+          <summary>How long are clips kept?</summary>
+          <p>Seven days, unless you pin them. A vault keeps its newest 100 clips, and you can change the number of days with <code>TTL_DAYS</code> in <code>wrangler.toml</code>.</p>
+        </details>
+        <details>
+          <summary>Can my family use my server?</summary>
+          <p>Yes. Raise <code>MAX_VAULTS</code> in <code>wrangler.toml</code> and each person creates their own vault. Every vault has its own key, and no vault can see another.</p>
+        </details>
+        <details>
+          <summary>Can I host it somewhere other than Cloudflare?</summary>
+          <p>Not today. The server is built on Cloudflare Workers and Durable Objects, which is what makes it free and fast to set up.</p>
+        </details>
+      </div>
+    </section>
+  </main>
 
-  <div class="wrap">
-    <footer>
-      <span>Twinpaste is MIT licensed.</span>
-      <a data-gh="" href="#">Source</a>
-      <a data-gh="/blob/main/SECURITY.md" href="#">Security</a>
-      <a data-gh="/blob/main/CONTRIBUTING.md" href="#">Contributing</a>
-      <a data-gh="/issues" href="#">Issues</a>
-    </footer>
-  </div>
+  <footer class="wrap">
+    <span>Twinpaste is MIT licensed.</span>
+    <a data-gh="" href="https://github.com/devdaim6/twinpaste">Source</a>
+    <a data-gh="/blob/main/SECURITY.md" href="https://github.com/devdaim6/twinpaste/blob/main/SECURITY.md">Security</a>
+    <a data-gh="/blob/main/CONTRIBUTING.md" href="https://github.com/devdaim6/twinpaste/blob/main/CONTRIBUTING.md">Contributing</a>
+    <a data-gh="/issues" href="https://github.com/devdaim6/twinpaste/issues">Issues</a>
+  </footer>
 
   <script>
-    // Point every repository link at this repo. On GitHub Pages the address is
-    // <owner>.github.io/<repo>/, so it can be read from the URL; elsewhere the meta tag is used.
     (function () {
+      document.documentElement.classList.add('js');
+
+      // Point repository links at this repo. On GitHub Pages the address is
+      // <owner>.github.io/<repo>/, so read it from the URL; elsewhere use the meta tag.
       var repo = document.querySelector('meta[name="twinpaste-repo"]').content;
-      var host = location.hostname;
       var first = location.pathname.split('/')[1];
-      if (/\.github\.io$/.test(host) && first) repo = host.split('.')[0] + '/' + first;
+      if (/\.github\.io$/.test(location.hostname) && first) repo = location.hostname.split('.')[0] + '/' + first;
       var base = 'https://github.com/' + repo;
       document.querySelectorAll('[data-gh]').forEach(function (a) { a.href = base + a.getAttribute('data-gh'); });
       var clone = document.querySelector('.clone');
       if (clone) clone.textContent = 'git clone ' + base + '.git';
+
+      // Reveal sections as they scroll into view.
+      var items = document.querySelectorAll('.reveal');
+      if ('IntersectionObserver' in window) {
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+        }, { rootMargin: '0px 0px -10% 0px' });
+        items.forEach(function (el) { io.observe(el); });
+      } else {
+        items.forEach(function (el) { el.classList.add('in'); });
+      }
+
+      // Star count on the GitHub button, from the same public API.
+      function stars(n) {
+        var out = document.getElementById('stars');
+        if (!n) return;
+        out.textContent = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
+        out.hidden = false;
+        out.parentNode.setAttribute('aria-label', 'GitHub, ' + n + ' stars');
+      }
+      try {
+        var repoCache = JSON.parse(sessionStorage.getItem('twinpaste-repo') || 'null');
+        if (repoCache && Date.now() - repoCache.at < 600000) stars(repoCache.stars);
+        else fetch('https://api.github.com/repos/' + repo).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+          if (!d) return;
+          try { sessionStorage.setItem('twinpaste-repo', JSON.stringify({ at: Date.now(), stars: d.stargazers_count })); } catch (e) { /* ignore */ }
+          stars(d.stargazers_count);
+        }).catch(function () { /* the button still works without a count */ });
+      } catch (e) { /* storage blocked */ }
+
+      // Release list, from GitHub's public API (no key; cached for 10 minutes to stay
+      // well inside the 60-requests-an-hour limit).
+      var list = document.getElementById('releases');
+      var all = base + '/releases';
+      function el(tag, attrs, text) {
+        var n = document.createElement(tag);
+        for (var k in attrs) n.setAttribute(k, attrs[k]);
+        if (text) n.textContent = text;
+        return n;
+      }
+      function size(bytes) {
+        return bytes < 1048576 ? Math.round(bytes / 1024) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
+      }
+      function note(children) {
+        var li = el('li', { class: 'release-note' });
+        children.forEach(function (c) { li.append(c); });
+        list.replaceChildren(li);
+      }
+      function render(releases) {
+        releases = releases.filter(function (r) { return !r.draft; }).slice(0, 5);
+        if (!releases.length) {
+          return note(['No releases yet. ', el('a', { href: all }, 'Watch the repository'), ' to hear about the first one.']);
+        }
+        list.replaceChildren.apply(list, releases.map(function (r, i) {
+          var apks = r.assets.filter(function (a) { return /\.apk$/.test(a.name); });
+          var apk = apks.find(function (a) { return a.name !== 'twinpaste.apk'; }) || apks[0];
+          var sums = r.assets.find(function (a) { return /SHA256SUMS/i.test(a.name); });
+          var date = new Date(r.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+
+          var left = el('div');
+          var ver = el('div', { class: 'ver' }, r.tag_name);
+          if (i === 0 && !r.prerelease) ver.append(el('span', { class: 'tag' }, 'Latest'));
+          if (r.prerelease) ver.append(el('span', { class: 'tag' }, 'Pre-release'));
+          var meta = el('div', { class: 'meta' }, date + (apk ? ', ' + size(apk.size) : '') + ' ');
+          meta.append(el('a', { href: r.html_url }, 'Release notes'));
+          if (sums) { meta.append(', '); meta.append(el('a', { href: sums.browser_download_url }, 'checksums')); }
+          left.append(ver, meta);
+
+          var li = el('li', { class: 'release' });
+          li.append(left);
+          if (apk) li.append(el('a', { class: 'btn' + (i === 0 ? ' primary' : ''), href: apk.browser_download_url }, 'Download APK'));
+          return li;
+        }));
+      }
+      function failed() {
+        note(["Couldn't load the release list right now. ", el('a', { href: all }, 'See all releases on GitHub'), '.']);
+      }
+
+      var key = 'twinpaste-releases';
+      try {
+        var cached = JSON.parse(sessionStorage.getItem(key) || 'null');
+        if (cached && Date.now() - cached.at < 600000) return render(cached.data);
+      } catch (e) { /* no cache */ }
+      fetch('https://api.github.com/repos/' + repo + '/releases?per_page=10', { headers: { Accept: 'application/vnd.github+json' } })
+        .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+        .then(function (data) {
+          try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data: data })); } catch (e) { /* storage full or blocked */ }
+          render(data);
+        })
+        .catch(failed);
     })();
   </script>
 </body>
