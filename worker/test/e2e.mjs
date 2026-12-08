@@ -191,6 +191,87 @@ async function main() {
     await raw(credsA.secret, `/api/blobs/${id}`, { method: 'DELETE' });
   });
 
+  // A client whose uploads are slow, and which counts its requests.
+  const watched = (creds, { delayPuts = 0 } = {}) => {
+    const seen = { PUT: 0, GET: 0 };
+    const client = new VaultClient({
+      base: BASE, ...creds, device: 'Watched',
+      fetch: async (url, init = {}) => {
+        const method = init.method || 'GET';
+        if (String(url).includes('/api/blobs/') && /\/\d+$/.test(String(url))) seen[method] = (seen[method] || 0) + 1;
+        if (method === 'PUT' && delayPuts) {
+          // A slow link: the wait is part of the request, so cancelling cuts it short like a real one.
+          await new Promise((resolve, reject) => {
+            const t = setTimeout(resolve, delayPuts);
+            init.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Cancelled', 'AbortError')); }, { once: true });
+          });
+        }
+        return fetch(url, init);
+      },
+    });
+    return { client, seen };
+  };
+
+  await test('a file streams: another device downloads it while it is still uploading', async () => {
+    const { client: slow } = watched(credsA, { delayPuts: 300 });
+    let published;
+    const ready = new Promise((r) => { published = r; });
+    const upload = slow.sendFile({ name: 'live.bin', mime: 'application/octet-stream', bytes: big }, { onPublished: published });
+    const early = await ready;
+    const seenEarly = (await phone.list()).clips.find((c) => c.id === early.id);
+    assert.ok(seenEarly, 'the clip is listed before the upload finishes');
+    assert.equal(seenEarly.uploading, true);
+    const [sent, got] = await Promise.all([upload, phone.download(seenEarly)]);
+    assert.equal(sent.id, early.id);
+    assert.deepEqual(got, big);
+    const after = (await phone.list()).clips.find((c) => c.id === early.id);
+    assert.equal(after.uploading, false);
+    await laptop.remove(early.id);
+  });
+
+  await test('an interrupted upload resumes without sending what already arrived', async () => {
+    const id = crypto.randomUUID();
+    const header = { kind: 'file', name: 'resume.bin', mime: 'application/octet-stream', size: big.length, chunks: 4 };
+    await laptop.post(header, { id, chunks: 4, streaming: true });
+    for (const i of [0, 1]) {
+      const sealed = await encryptChunk(aes, id, i, 4, big.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES));
+      assert.equal((await raw(credsA.secret, `/api/blobs/${id}/${i}`, { method: 'PUT', body: sealed })).status, 200);
+    }
+    const { client, seen } = watched(credsA);
+    await client.sendFile({ name: 'resume.bin', mime: 'application/octet-stream', blob: new Blob([big]) }, { id });
+    assert.equal(seen.PUT, 2, 'only the two missing chunks were sent');
+    const got = (await phone.list()).clips.find((c) => c.id === id);
+    assert.deepEqual(await phone.download(got), big);
+    await laptop.remove(id);
+  });
+
+  await test('cancelling an upload removes it everywhere and stops downloads waiting for it', async () => {
+    const { client: slow } = watched(credsA, { delayPuts: 3000 });
+    const stop = new AbortController();
+    let published;
+    const ready = new Promise((r) => { published = r; });
+    const upload = slow.sendFile({ name: 'cancel.bin', bytes: big }, { onPublished: published, signal: stop.signal });
+    const clip = await ready;
+    const listed = (await phone.list()).clips.find((c) => c.id === clip.id);
+    const download = phone.download(listed);
+    await sleep(600);
+    stop.abort();
+    await assert.rejects(upload, { name: 'AbortError' });
+    await assert.rejects(download, /cancelled/);
+    await sleep(200);
+    assert.ok(!(await phone.list()).index.has(clip.id), 'the clip is gone');
+  });
+
+  await test('a download resumes from the chunks it already has', async () => {
+    const kept = new Map();
+    for (const i of [0, 1]) kept.set(i, new Uint8Array(await (await raw(credsA.secret, `/api/blobs/${fileClip.id}/${i}`)).arrayBuffer()));
+    const { client, seen } = watched(credsA2);
+    const got = (await client.list()).clips.find((c) => c.id === fileClip.id);
+    const bytes = await client.download(got, { store: { get: (i) => kept.get(i), put: (i, b) => { kept.set(i, b); } } });
+    assert.deepEqual(bytes, big);
+    assert.equal(seen.GET, 2, 'only the two missing chunks were fetched');
+  });
+
   await test('oversized chunks, envelopes and files are refused', async () => {
     const id = crypto.randomUUID();
     const tooBig = new Uint8Array(CHUNK_BYTES + 1000);

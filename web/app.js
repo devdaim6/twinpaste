@@ -5,6 +5,7 @@ import {
   VaultClient, serverInfo, pairingLink, linkRequestUrl, parsePairing, parseLinkRequest, takeLink, MAX_FILE_BYTES,
 } from './vault-client.js';
 import qrcode from './vendor/qrcode.mjs';
+import { pendingUploads, chunkStore, forgetChunks, keepChunksFor, clearTransfers } from './transfers.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'twinpaste';
@@ -30,6 +31,8 @@ let socketTimer = 0;
 let pingTimer = 0;
 let pollTimer = 0;
 let uploads = Promise.resolve();
+let upload = null; // the file being sent now: { id, name, controller }
+const downloads = new Map(); // clip id -> { controller, p, promise }
 let newKey = '';
 let offer = null; // pending "show a code" link offer on the setup screen
 
@@ -129,7 +132,18 @@ function connect() {
   ws.onmessage = (e) => {
     if (e.data === 'pong') return;
     try {
-      if (JSON.parse(e.data).rev !== rev) sync();
+      const msg = JSON.parse(e.data);
+      if (msg.up) {
+        // A file somebody is sending has grown: wake downloads waiting for it, update its progress.
+        client.uploadProgress(msg.up);
+        const c = clips.get(msg.up);
+        if (c?.uploading) {
+          c.have = msg.have;
+          paintProgress(c);
+        }
+        return;
+      }
+      if (msg.rev !== rev) sync();
     } catch { /* ignore */ }
   };
   ws.onclose = (e) => {
@@ -181,6 +195,7 @@ function dropClip(id) {
   const c = clips.get(id);
   if (c?.url) URL.revokeObjectURL(c.url);
   clips.delete(id);
+  forgetChunks(id);
 }
 
 // Send
@@ -215,41 +230,93 @@ async function sendText(text, { once = takeOnce() } = {}) {
 function sendFiles(files, { once = takeOnce() } = {}) {
   const list = [...files];
   const run = async () => {
-    for (const f of list) {
-      if (f.size > MAX_FILE_BYTES) {
-        toast(`${f.name} is ${fmtSize(f.size)}. Files can be up to ${fmtSize(MAX_FILE_BYTES)}.`);
-        continue;
-      }
-      await sendBytes(f.name, f.type, new Uint8Array(await f.arrayBuffer()), { once, blob: f });
-    }
+    for (const f of list) await sendBlob(f, f.name, f.type, { once });
   };
   uploads = uploads.then(run, run);
   return uploads;
 }
 
-async function sendBytes(name, mime, bytes, { once = false, blob } = {}) {
-  if (bytes.length > MAX_FILE_BYTES) {
-    toast(`${name} is ${fmtSize(bytes.length)}. Files can be up to ${fmtSize(MAX_FILE_BYTES)}.`);
+function sendBytes(name, mime, bytes, { once = false } = {}) {
+  return sendBlob(new Blob([bytes], { type: mime }), name, mime, { once });
+}
+
+/**
+ * Send one file. The clip appears on every device straight away and fills in as it
+ * uploads. The file is read a chunk at a time and kept in IndexedDB until it's done,
+ * so a reload or a dropped connection resumes instead of starting over.
+ */
+async function sendBlob(blob, name, mime, { once = false, resume = null } = {}) {
+  if (blob.size > MAX_FILE_BYTES) {
+    toast(`${name} is ${fmtSize(blob.size)}. Files can be up to ${fmtSize(MAX_FILE_BYTES)}.`);
     return false;
   }
-  showUpload(name, 0);
+  const mine = { id: resume?.id || null, name, controller: new AbortController(), p: 0 };
+  upload = mine;
+  showUpload();
   try {
-    const thumb = await makeThumb(blob || new Blob([bytes], { type: mime }));
-    const clip = await client.sendFile({ name, mime, bytes, thumb }, { once, onProgress: (p) => showUpload(name, p) });
-    addLocal(clip, bytes);
+    const thumb = resume ? resume.thumb : await makeThumb(blob);
+    const sent = await client.sendFile({ name, mime, blob, thumb }, {
+      once,
+      id: resume?.id,
+      signal: mine.controller.signal,
+      onPublished: (c) => {
+        mine.id = c.id;
+        addLocal({ ...c, source: blob });
+        pendingUploads.put({ id: c.id, blob, name, mime, once, thumb, at: Date.now() });
+      },
+      onProgress: (p) => {
+        mine.p = p;
+        showUpload();
+        const c = clips.get(mine.id);
+        if (c) {
+          c.progress = p;
+          paintProgress(c);
+        }
+      },
+    });
+    const c = clips.get(sent.id);
+    if (c) Object.assign(c, { uploading: false, source: blob });
+    else clips.set(sent.id, { ...sent, uploading: false, source: blob });
+    render();
     return true;
   } catch (e) {
-    toast(`Couldn't send ${name}: ${e.message}`);
+    toast(e.name === 'AbortError' ? `Stopped sending ${name}`
+      : e.status === 404 ? `${name} was deleted on another device`
+      : `Couldn't send ${name}: ${e.message}`);
+    if (mine.id) {
+      dropClip(mine.id);
+      render();
+    }
     return false;
   } finally {
+    if (mine.id) pendingUploads.remove(mine.id);
+    if (upload === mine) upload = null;
     $('upload').hidden = true;
   }
 }
 
-function showUpload(name, p) {
+function showUpload() {
+  if (!upload) return;
+  const pct = Math.round(upload.p * 100);
   $('upload').hidden = false;
-  $('upload-bar').style.transform = `scaleX(${p})`;
-  $('upload-label').textContent = `Encrypting and sending ${name}… ${Math.round(p * 100)}%`;
+  $('upload-bar').style.transform = `scaleX(${upload.p})`;
+  $('upload-label').textContent = navigator.onLine
+    ? `Encrypting and sending ${upload.name}… ${pct}%`
+    : `Waiting for a connection to finish ${upload.name}… ${pct}%`;
+}
+
+/** Uploads cut off by a reload or a closed tab pick up where they stopped. */
+async function resumeUploads() {
+  for (const u of await pendingUploads.all()) {
+    const c = clips.get(u.id);
+    if (!c?.uploading || !(u.blob instanceof Blob)) {
+      pendingUploads.remove(u.id);
+      continue;
+    }
+    c.source = u.blob;
+    const run = () => sendBlob(u.blob, u.name, u.mime, { once: u.once, resume: u });
+    uploads = uploads.then(run, run);
+  }
 }
 
 /** A small JPEG preview stored inside the (encrypted) clip, so lists render without downloading files. */
@@ -323,17 +390,51 @@ function setBusy(busy) {
 
 // Clip actions
 
-async function getBytes(c, button) {
+/**
+ * A file's bytes: from memory, from the file this device sent, or downloaded. A download
+ * can start while the file is still uploading, can be stopped, and keeps its (encrypted)
+ * chunks so pressing the button again continues where it left off.
+ */
+async function getBytes(c) {
   if (c.bytes) return c.bytes;
-  const label = button?.textContent;
-  try {
-    c.bytes = await client.download(c, {
-      onProgress: (p) => { if (button) button.textContent = `${Math.round(p * 100)}%`; },
-    });
-    return c.bytes;
-  } finally {
-    if (button) button.textContent = label;
+  if (c.source) return (c.bytes = new Uint8Array(await c.source.arrayBuffer()));
+  const running = downloads.get(c.id);
+  if (running) return running.promise;
+  const dl = { controller: new AbortController(), p: 0 };
+  downloads.set(c.id, dl);
+  dl.promise = client.download(c, {
+    signal: dl.controller.signal,
+    store: chunkStore(c.id),
+    onProgress: (p) => {
+      dl.p = p;
+      paintProgress(c);
+    },
+  }).then((bytes) => {
+    (clips.get(c.id) || c).bytes = bytes;
+    forgetChunks(c.id);
+    return bytes;
+  }).finally(() => {
+    downloads.delete(c.id);
+    render();
+  });
+  render();
+  return dl.promise;
+}
+
+/** Update one clip's progress text in place (no full re-render while bytes stream). */
+function paintProgress(c) {
+  const el = document.querySelector(`.clip[data-id="${c.id}"] .progress`);
+  if (el) el.textContent = progressText(c);
+}
+
+function progressText(c) {
+  const dl = downloads.get(c.id);
+  if (dl) return `Downloading · ${Math.round(dl.p * 100)}%`;
+  if (c.uploading) {
+    const p = c.progress ?? (c.header.chunks ? Math.min(1, (c.have || 0) / c.header.chunks) : 0);
+    return `Uploading · ${Math.round(p * 100)}%`;
   }
+  return '';
 }
 
 async function copyText(text, button) {
@@ -395,11 +496,12 @@ async function toPng(blob) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
-async function saveFile(c, button) {
+async function saveFile(c) {
   let bytes;
   try {
-    bytes = await getBytes(c, button);
+    bytes = await getBytes(c);
   } catch (e) {
+    if (e.name === 'AbortError') return toast('Download stopped. Press it again to continue where it left off.');
     return toast(`Download failed: ${e.message}`);
   }
   if (bridge) {
@@ -421,6 +523,9 @@ async function burnIfOnce(c) {
 }
 
 async function deleteClip(id, { quiet = false } = {}) {
+  // Deleting a file this device is still sending is the same as cancelling it.
+  if (upload && upload.id === id) return upload.controller.abort();
+  downloads.get(id)?.controller.abort();
   try {
     await client.remove(id);
     dropClip(id);
@@ -539,10 +644,19 @@ function clipEl(c, fresh, newest) {
       h('div', { class: 'clip-file' },
         h('span', { class: 'name' }, c.header.name),
         h('span', { class: 'size' }, fmtSize(c.header.size)),
+        h('span', { class: 'progress', 'aria-live': 'polite' }, progressText(c)),
       ),
     );
-    if (canCopyImage(c)) actions.append(btn('Copy', `${lead} small copy`, (e) => copyImage(c, e.currentTarget)));
-    actions.append(btn(bridge ? 'Save' : 'Download', canCopyImage(c) ? 'ghost small' : `${lead} small`, (e) => saveFile(c, e.currentTarget)));
+    const dl = downloads.get(c.id);
+    const sending = upload && upload.id === c.id;
+    if (dl) {
+      actions.append(btn('Stop', 'ghost small', () => dl.controller.abort(), 'Stop downloading. Pressing Download again continues from here.'));
+    } else if (sending) {
+      actions.append(btn('Cancel upload', 'ghost small danger', () => upload?.controller.abort(), 'Stop sending this file and remove it from every device'));
+    } else {
+      if (canCopyImage(c) && !c.uploading) actions.append(btn('Copy', `${lead} small copy`, (e) => copyImage(c, e.currentTarget)));
+      actions.append(btn(bridge ? 'Save' : 'Download', canCopyImage(c) && !c.uploading ? 'ghost small' : `${lead} small`, () => saveFile(c)));
+    }
   }
 
   if (!c.error && !once) {
@@ -983,12 +1097,18 @@ async function start() {
   $('status').lastElementChild.textContent = 'Connecting';
   connect();
   await sync();
-  if (client) await handleIncoming();
+  if (!client) return;
+  resumeUploads();
+  keepChunksFor(new Set(clips.keys()));
+  await handleIncoming();
 }
 
 function vaultGone(message) {
   localStorage.removeItem(STORE);
   cfg = null;
+  upload?.controller.abort();
+  for (const dl of downloads.values()) dl.controller.abort();
+  clearTransfers();
   clearClips();
   for (const d of ['settings', 'pair']) if ($(d).open) $(d).close();
   showSetup(message);
@@ -1219,6 +1339,9 @@ function wire() {
       toast(`Failed: ${e.message}`);
     }
   });
+  $('upload-cancel').addEventListener('click', () => upload?.controller.abort());
+  window.addEventListener('online', showUpload);
+  window.addEventListener('offline', showUpload);
   $('logout').addEventListener('click', () => {
     if (!confirm('Disconnect this device? You will need the vault key or a QR code to reconnect.')) return;
     vaultGone('');

@@ -101,7 +101,10 @@
       <textarea id="input" rows="3" placeholder="Type or paste here, or drop a file" aria-label="Clip text"></textarea>
       <div class="upload" id="upload" hidden>
         <div class="bar"><i id="upload-bar"></i></div>
-        <span id="upload-label"></span>
+        <div class="upload-row">
+          <span id="upload-label"></span>
+          <button class="ghost small" id="upload-cancel" type="button">Cancel</button>
+        </div>
       </div>
       <div class="composer-actions">
         <button class="ghost" id="send-clipboard" type="button">Send clipboard</button>

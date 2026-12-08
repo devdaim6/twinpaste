@@ -14,7 +14,7 @@ export const CHUNK_BYTES = 1024 * 1024;
 export const MAX_FILE_BYTES = 25 * CHUNK_BYTES;
 export const MAX_TEXT_BYTES = 900_000; // longer text travels as a .txt file instead
 export const ONE_TIME_SECONDS = 600; // a one-time clip also self-destructs after 10 minutes
-const PARALLEL = 3;
+const PARALLEL = 4;
 
 /** `status` 0 means the request never reached the server. `code` is the server's stable reason, if any. */
 export class ApiError extends Error {
@@ -119,6 +119,7 @@ export class VaultClient {
     this.device = device;
     this.fetch = fetchImpl || defaultFetch;
     this.keyPromise = null;
+    this.waiting = new Map(); // clip id → downloads waiting for more of it to upload
   }
 
   key() {
@@ -193,62 +194,135 @@ export class VaultClient {
   }
 
   /**
-   * Upload a file in encrypted chunks, then publish the clip that points at them.
-   * `thumb` is an optional small data: URL shown in the list before the file is downloaded.
+   * Upload a file in encrypted chunks.
+   *
+   * The clip is published first, so other devices see it at once and can download
+   * chunks while the rest are still uploading. Pass the source as `bytes` or as a
+   * `blob` (a File), which is read one chunk at a time instead of all at once.
+   *
+   * Resuming: pass the `id` of an upload that was interrupted (and the same file).
+   * Chunks the server already has are skipped. Network drops are waited out, not
+   * fatal. Aborting `signal` cancels the upload and removes the clip everywhere.
    */
-  async sendFile({ name, mime, bytes, thumb }, { once = false, onProgress, signal } = {}) {
-    if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
-    if (bytes.length > MAX_FILE_BYTES) {
+  async sendFile({ name, mime, bytes, blob, thumb }, { once = false, onProgress, onPublished, signal, id: resumeId } = {}) {
+    if (bytes && !(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
+    const size = bytes ? bytes.length : blob.size;
+    if (size > MAX_FILE_BYTES) {
       throw new ApiError(413, `Files can be up to ${MAX_FILE_BYTES / CHUNK_BYTES} MB.`, 'too_large');
     }
     const key = await this.key();
-    const id = crypto.randomUUID();
-    const count = Math.max(1, Math.ceil(bytes.length / CHUNK_BYTES));
-    let sent = 0;
+    const id = resumeId || crypto.randomUUID();
+    const count = Math.max(1, Math.ceil(size / CHUNK_BYTES));
+    const header = { kind: 'file', name: cleanName(name), mime: mime || 'application/octet-stream', size, chunks: count };
+    if (thumb) header.thumb = thumb;
+    const read = async (i) => (bytes
+      ? bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES)
+      : new Uint8Array(await blob.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES).arrayBuffer()));
+
+    let clip = null;
+    let streaming = true;
     try {
-      await pool(count, PARALLEL, async (i) => {
-        const part = bytes.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
+      if (!resumeId) {
+        try {
+          clip = await this.post(header, { once, id, chunks: count, streaming: true });
+          if (onPublished) onPublished(clip);
+        } catch (e) {
+          if (e.code !== 'incomplete') throw e;
+          streaming = false; // a server from before streaming: upload first, publish after
+        }
+      }
+      const done = new Set(resumeId ? await this.storedChunks(id, signal) : []);
+      let sent = [...done].reduce((n, i) => n + Math.min(CHUNK_BYTES, size - i * CHUNK_BYTES), 0);
+      if (onProgress) onProgress(size ? sent / size : 0);
+      const todo = Array.from({ length: count }, (_, i) => i).filter((i) => !done.has(i));
+      await pool(todo.length, PARALLEL, async (n) => {
+        const i = todo[n];
+        const part = await read(i);
         const sealed = await encryptChunk(key, id, i, count, part);
         await retry(() => this.request(`/api/blobs/${id}/${i}`, { method: 'PUT', body: sealed, signal }), signal);
         sent += part.length;
-        if (onProgress) onProgress(bytes.length ? sent / bytes.length : 1);
+        if (onProgress) onProgress(size ? sent / size : 1);
       });
-      const header = {
-        kind: 'file',
-        name: cleanName(name),
-        mime: mime || 'application/octet-stream',
-        size: bytes.length,
-        chunks: count,
-      };
-      if (thumb) header.thumb = thumb;
-      return await this.post(header, { once, id, chunks: count });
+      if (!streaming) return await this.post(header, { once, id, chunks: count });
+      await retry(() => this.json(`/api/clips/${id}`, { method: 'PATCH', json: { done: true }, signal }), signal);
+      return clip || { id, pinned: false, header: { v: 1, ...header, from: this.device }, error: false };
     } catch (e) {
-      // The upload is dead: free whatever made it to the server.
-      this.request(`/api/blobs/${id}`, { method: 'DELETE' }).catch(() => {});
+      // Cancelled, or refused for good: take it down everywhere. A dropped network
+      // never lands here (retry() waits it out), so a resumable upload is kept.
+      if (streaming && (clip || resumeId)) this.request(`/api/clips/${id}`, { method: 'DELETE' }).catch(() => {});
+      else this.request(`/api/blobs/${id}`, { method: 'DELETE' }).catch(() => {});
       throw e;
     }
   }
 
-  async post(header, { once = false, id = crypto.randomUUID(), chunks = 0 } = {}) {
+  /** Indexes of the chunks the server holds for a clip (to resume a transfer). */
+  async storedChunks(id, signal) {
+    return (await retry(() => this.json(`/api/blobs/${id}`, { signal }), signal)).have;
+  }
+
+  /** The app calls this for each `{ up, have }` socket message, so waiting downloads wake up straight away. */
+  uploadProgress(id) {
+    const waiting = this.waiting.get(id);
+    if (!waiting) return;
+    this.waiting.delete(id);
+    for (const wake of waiting) wake();
+  }
+
+  /** Resolves when more of `id` has uploaded, or after a few seconds anyway. */
+  waitForUpload(id, signal) {
+    return new Promise((resolve, reject) => {
+      if (!this.waiting.has(id)) this.waiting.set(id, new Set());
+      const set = this.waiting.get(id);
+      const done = () => { clearTimeout(timer); set.delete(done); signal?.removeEventListener('abort', stop); resolve(); };
+      const stop = () => { done(); reject(abortError()); };
+      const timer = setTimeout(done, 4000);
+      set.add(done);
+      signal?.addEventListener('abort', stop, { once: true });
+    });
+  }
+
+  async post(header, { once = false, id = crypto.randomUUID(), chunks = 0, streaming = false } = {}) {
     const full = { v: 1, ...header, ...(once ? { once: true } : {}), from: this.device, at: Date.now() };
     const ct = await encryptClip(await this.key(), id, full);
     const body = { id, ct };
     if (chunks) body.chunks = chunks;
+    if (streaming) body.streaming = true;
     if (once) body.ttl = ONE_TIME_SECONDS;
     const r = await this.json('/api/clips', { method: 'POST', json: body });
-    return { id: r.id, created: r.created, expires: r.expires, pinned: false, header: full, error: false };
+    return { id: r.id, created: r.created, expires: r.expires, pinned: false, header: full, error: false, uploading: streaming, have: 0 };
   }
 
-  /** Download and decrypt a file clip's bytes. */
-  async download(clip, { onProgress, signal } = {}) {
+  /**
+   * Download and decrypt a file clip's bytes.
+   *
+   * Works while the file is still uploading: missing parts are waited for. Network
+   * drops are waited out. Pass `store` ({ get(i), put(i, sealed) }) to keep the
+   * encrypted chunks somewhere, so a later attempt only fetches what's missing.
+   */
+  async download(clip, { onProgress, signal, store } = {}) {
     const h = clip && clip.header;
     if (!h || h.kind !== 'file') throw new Error('Not a file clip.');
     const key = await this.key();
     const parts = new Array(h.chunks);
     let got = 0;
+    const fetchChunk = async (i) => {
+      for (;;) {
+        try {
+          const res = await retry(() => this.request(`/api/blobs/${clip.id}/${i}`, { signal }), signal);
+          return new Uint8Array(await res.arrayBuffer());
+        } catch (e) {
+          if (e.code === 'not_yet') { await this.waitForUpload(clip.id, signal); continue; }
+          if (e.status === 404 && clip.uploading) throw new Error('The sender cancelled this file.');
+          throw e;
+        }
+      }
+    };
     await pool(h.chunks, PARALLEL, async (i) => {
-      const res = await retry(() => this.request(`/api/blobs/${clip.id}/${i}`, { signal }), signal);
-      const sealed = new Uint8Array(await res.arrayBuffer());
+      let sealed = store ? await store.get(i) : undefined;
+      if (!sealed) {
+        sealed = await fetchChunk(i);
+        if (store) await store.put(i, sealed);
+      }
       parts[i] = await decryptChunk(key, clip.id, i, h.chunks, sealed);
       got += parts[i].length;
       if (onProgress) onProgress(h.size ? Math.min(1, got / h.size) : 1);
@@ -306,6 +380,8 @@ async function openRecord(key, record) {
     pinned: !!record.pinned,
     header: null,
     error: false,
+    uploading: !!record.uploading,
+    have: Number(record.have) || 0,
   };
   try {
     const header = await decryptClip(key, record.id, record.ct);
@@ -362,15 +438,34 @@ async function pool(count, width, task) {
   await Promise.all(Array.from({ length: Math.min(width, count) }, worker));
 }
 
-/** Retry flaky-network and server-side failures a couple of times; client errors fail straight away. */
-async function retry(fn, signal, attempts = 3) {
+/**
+ * Retry what can recover. A lost connection is waited out for as long as it takes
+ * (until `signal` aborts), so a transfer resumes when the network is back. Server
+ * errors and "busy" get a few tries; anything else fails straight away.
+ */
+async function retry(fn, signal, attempts = 5) {
   for (let n = 1; ; n++) {
+    if (signal?.aborted) throw abortError();
     try {
       return await fn();
     } catch (e) {
-      const transient = e instanceof ApiError && (e.status === 0 || e.status >= 500);
-      if (!transient || n >= attempts || (signal && signal.aborted)) throw e;
-      await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** n));
+      if (signal?.aborted) throw abortError();
+      const offline = e instanceof ApiError && e.status === 0;
+      const busy = e instanceof ApiError && (e.status >= 500 || e.status === 429);
+      if (!offline && (!busy || n >= attempts)) throw e;
+      await sleep(Math.min(15_000, 400 * 2 ** Math.min(n, 6)), signal);
     }
   }
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+    const stop = () => { clearTimeout(t); reject(abortError()); };
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+
+function abortError() {
+  return new DOMException('Cancelled', 'AbortError');
 }

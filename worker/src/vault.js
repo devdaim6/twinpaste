@@ -8,7 +8,9 @@ import { LIMITS, UUID, json, err, readBody, readJson, ttlDays, minTtlSeconds, pu
 
 const B64 = /^[A-Za-z0-9+/]+=*$/;
 const LIVE = '(pinned = 1 OR expires > ?)'; // a clip is visible while pinned or unexpired
-const UNCLAIMED = 'clip NOT IN (SELECT id FROM clips)'; // chunks of an upload not finalised yet
+const UNCLAIMED = 'clip NOT IN (SELECT id FROM clips)'; // chunks sent before their clip was published (older clients)
+const STREAMING = 'uploading = 1';
+const LAST_ACTIVITY = 'COALESCE((SELECT MAX(created) FROM chunks WHERE clip = clips.id), clips.created)'; // a file clip published up front whose chunks are still arriving
 
 export class Vault extends DurableObject {
   constructor(ctx, env) {
@@ -25,9 +27,18 @@ export class Vault extends DurableObject {
   exists() {
     if (this.ready === undefined) {
       this.ready = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'clips'").toArray().length > 0;
-      if (this.ready) this.rev = Number(this.sql.exec("SELECT v FROM meta WHERE k = 'rev'").toArray()[0]?.v) || 0;
+      if (this.ready) {
+        this.rev = Number(this.sql.exec("SELECT v FROM meta WHERE k = 'rev'").toArray()[0]?.v) || 0;
+        this.migrate();
+      }
     }
     return this.ready;
+  }
+
+  /** Vaults created before files could stream lack the `uploading` column. */
+  migrate() {
+    const cols = this.sql.exec('PRAGMA table_info(clips)').toArray().map((c) => c.name);
+    if (!cols.includes('uploading')) this.sql.exec('ALTER TABLE clips ADD COLUMN uploading INTEGER NOT NULL DEFAULT 0');
   }
 
   registry() {
@@ -48,7 +59,8 @@ export class Vault extends DurableObject {
       expires INTEGER NOT NULL,
       pinned INTEGER NOT NULL DEFAULT 0,
       chunks INTEGER NOT NULL DEFAULT 0,
-      blob INTEGER NOT NULL DEFAULT 0)`);
+      blob INTEGER NOT NULL DEFAULT 0,
+      uploading INTEGER NOT NULL DEFAULT 0)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS clips_rev ON clips (rev)');
     // `size` sits before `data` so totals can be read without touching the megabyte blobs.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS chunks (
@@ -119,6 +131,7 @@ export class Vault extends DurableObject {
     if (blob && UUID.test(blob[1])) {
       if (blob[2] === undefined) {
         if (method === 'DELETE') return this.abortUpload(blob[1]);
+        if (method === 'GET') return this.storedChunks(blob[1]);
         return err(405, 'method not allowed');
       }
       const idx = Number(blob[2]);
@@ -138,7 +151,9 @@ export class Vault extends DurableObject {
     if (since > this.rev) since = 0; // the client is ahead of us (server was reset): send everything
     const index = this.sql.exec(`SELECT id, pinned, expires FROM clips WHERE ${LIVE}`, now).toArray();
     const fresh = since < this.rev
-      ? this.sql.exec(`SELECT id, ct, created, expires, pinned, chunks, blob FROM clips WHERE rev > ? AND ${LIVE} ORDER BY created DESC`, since, now).toArray()
+      ? this.sql.exec(`SELECT id, ct, created, expires, pinned, chunks, blob, uploading,
+          CASE WHEN uploading = 1 THEN (SELECT COUNT(*) FROM chunks WHERE clip = clips.id) ELSE chunks END AS have
+          FROM clips WHERE rev > ? AND ${LIVE} ORDER BY created DESC`, since, now).toArray()
       : [];
     return json({
       rev: this.rev,
@@ -164,6 +179,9 @@ export class Vault extends DurableObject {
 
     const chunks = body.chunks === undefined ? 0 : body.chunks;
     if (!Number.isInteger(chunks) || chunks < 0 || chunks > LIMITS.maxChunks) return err(400, 'bad chunk count');
+    // Streaming: publish a file clip before its chunks, so other devices can start
+    // downloading while it uploads. PATCH { done: true } finishes it.
+    const streaming = body.streaming === true && chunks > 0;
 
     const maxTtl = ttlDays(this.env) * 86400;
     let ttl = body.ttl === undefined ? maxTtl : Number(body.ttl);
@@ -174,7 +192,9 @@ export class Vault extends DurableObject {
     const out = this.ctx.storage.transactionSync(() => {
       if (this.sql.exec('SELECT 1 FROM clips WHERE id = ?', id).toArray().length) return { fail: err(409, 'clip already exists') };
       let blob = 0;
-      if (chunks > 0) {
+      if (streaming) {
+        blob = chunks * LIMITS.maxChunkBody; // reserve the most it can grow to until it finishes
+      } else if (chunks > 0) {
         const s = this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM chunks WHERE clip = ? AND idx < ?', id, chunks).one();
         if (s.n !== chunks) return { fail: err(409, 'upload incomplete', 'incomplete') };
         blob = s.bytes;
@@ -186,8 +206,8 @@ export class Vault extends DurableObject {
       const created = Math.max(Date.now(), (newest || 0) + 1);
       const expires = created + ttl * 1000;
       this.sql.exec(
-        'INSERT INTO clips (id, rev, ct, size, created, expires, pinned, chunks, blob) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)',
-        id, rev, ct, ct.length, created, expires, chunks, blob
+        'INSERT INTO clips (id, rev, ct, size, created, expires, pinned, chunks, blob, uploading) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)',
+        id, rev, ct, ct.length, created, expires, chunks, blob, streaming ? 1 : 0
       );
       this.evict(id);
       this.saveRev(rev);
@@ -257,6 +277,7 @@ export class Vault extends DurableObject {
 
   async patch(request, id) {
     const parsed = await readJson(request, 1024);
+    if (parsed.value?.done === true) return this.finish(id);
     if (!parsed.value || typeof parsed.value.pinned !== 'boolean') return err(400, 'expected { "pinned": true|false }');
     const pinned = parsed.value.pinned ? 1 : 0;
     const now = Date.now();
@@ -284,6 +305,28 @@ export class Vault extends DurableObject {
     return json({ ok: true, rev: this.rev, pinned: !!pinned, expires: out.expires });
   }
 
+  /** The last chunk of a streaming upload is in: check it's complete and record its real size. */
+  async finish(id) {
+    const rev = this.rev + 1;
+    const out = this.ctx.storage.transactionSync(() => {
+      const row = this.sql.exec('SELECT chunks, uploading FROM clips WHERE id = ?', id).toArray()[0];
+      if (!row) return { fail: err(404, 'no such clip') };
+      if (!row.uploading) return { same: true };
+      const s = this.sql.exec('SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM chunks WHERE clip = ? AND idx < ?', id, row.chunks).one();
+      if (s.n !== row.chunks) return { fail: err(409, 'upload incomplete', 'incomplete') };
+      this.sql.exec('UPDATE clips SET uploading = 0, blob = ?, rev = ? WHERE id = ?', s.bytes, rev, id);
+      this.saveRev(rev);
+      return {};
+    });
+    if (out.fail) return out.fail;
+    if (!out.same) {
+      this.rev = rev;
+      await this.scheduleAlarm();
+      this.broadcast();
+    }
+    return json({ ok: true, rev: this.rev });
+  }
+
   // File chunks
 
   async putChunk(request, clip, idx) {
@@ -292,8 +335,17 @@ export class Vault extends DurableObject {
     if (body.byteLength < 28) return err(400, 'chunk too small'); // IV + GCM tag at the very least
     const now = Date.now();
 
+    let have = 0;
     const fail = this.ctx.storage.transactionSync(() => {
-      if (this.sql.exec('SELECT 1 FROM clips WHERE id = ?', clip).toArray().length) return err(409, 'clip already finalised');
+      const owner = this.sql.exec('SELECT chunks, uploading FROM clips WHERE id = ?', clip).toArray()[0];
+      if (owner) {
+        if (!owner.uploading) return err(409, 'clip already finalised');
+        if (idx >= owner.chunks) return err(400, 'chunk index out of range');
+        const buf = body.buffer.byteLength === body.byteLength ? body.buffer : body.slice().buffer;
+        this.sql.exec('INSERT OR REPLACE INTO chunks (clip, idx, size, created, data) VALUES (?, ?, ?, ?, ?)', clip, idx, body.byteLength, now, buf);
+        have = this.sql.exec('SELECT COUNT(*) AS n FROM chunks WHERE clip = ?', clip).one().n;
+        return null;
+      }
       let pending = this.pendingBytes();
       if (pending + body.byteLength > LIMITS.maxPendingBytes) {
         this.dropStaleUploads(now - 10 * 60 * 1000); // under pressure, give up on uploads idle for 10 minutes
@@ -305,6 +357,8 @@ export class Vault extends DurableObject {
       return null;
     });
     if (fail) return fail;
+    // Devices downloading this file while it uploads wait for exactly this.
+    if (have) this.send({ up: clip, have });
 
     const due = now + LIMITS.orphanMs + 1000;
     const alarm = await this.ctx.storage.getAlarm();
@@ -327,8 +381,18 @@ export class Vault extends DurableObject {
     const row = this.sql
       .exec(`SELECT c.data FROM chunks c JOIN clips p ON p.id = c.clip WHERE c.clip = ? AND c.idx = ? AND (p.pinned = 1 OR p.expires > ?)`, clip, idx, Date.now())
       .toArray()[0];
-    if (!row) return err(404, 'no such chunk');
+    if (!row) {
+      const owner = this.sql.exec(`SELECT uploading FROM clips WHERE id = ? AND ${LIVE}`, clip, Date.now()).toArray()[0];
+      if (owner?.uploading) return err(425, 'this part is still uploading', 'not_yet');
+      return err(404, 'no such chunk');
+    }
     return new Response(row.data, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } });
+  }
+
+  /** Which chunks of an upload the server already has, so an interrupted upload or download can resume. */
+  storedChunks(clip) {
+    const have = this.sql.exec('SELECT idx FROM chunks WHERE clip = ? ORDER BY idx', clip).toArray().map((r) => r.idx);
+    return json({ have });
   }
 
   /** A device gave up on an upload: free its chunks right away. Finalised clips are untouched. */
@@ -342,9 +406,11 @@ export class Vault extends DurableObject {
   async scheduleAlarm() {
     const expiry = this.sql.exec('SELECT MIN(expires) AS t FROM clips WHERE pinned = 0').one().t;
     const idle = this.sql.exec(`SELECT MIN(m) AS t FROM (SELECT MAX(created) AS m FROM chunks WHERE ${UNCLAIMED} GROUP BY clip)`).one().t;
+    const stalled = this.sql.exec(`SELECT MIN(${LAST_ACTIVITY}) AS t FROM clips WHERE ${STREAMING}`).one().t;
     const times = [];
     if (expiry != null) times.push(expiry);
     if (idle != null) times.push(idle + LIMITS.orphanMs);
+    if (stalled != null) times.push(stalled + LIMITS.orphanMs);
     if (!times.length) return this.ctx.storage.deleteAlarm();
     return this.ctx.storage.setAlarm(Math.max(Math.min(...times) + 250, Date.now() + 1000));
   }
@@ -354,7 +420,10 @@ export class Vault extends DurableObject {
     const now = Date.now();
     const rev = this.rev + 1;
     const expired = this.ctx.storage.transactionSync(() => {
-      const dead = this.sql.exec('SELECT id FROM clips WHERE pinned = 0 AND expires <= ?', now).toArray();
+      // Expired clips, and streaming uploads nobody has added to for an hour.
+      const dead = this.sql.exec(
+        `SELECT id FROM clips WHERE (pinned = 0 AND expires <= ?) OR (${STREAMING} AND ${LAST_ACTIVITY} < ?)`,
+        now, now - LIMITS.orphanMs).toArray();
       for (const r of dead) this.drop(r.id);
       this.dropStaleUploads(now - LIMITS.orphanMs);
       if (dead.length) this.saveRev(rev);
@@ -381,7 +450,12 @@ export class Vault extends DurableObject {
 
   /** No clip data travels over the socket, only the new rev. Devices then sync over HTTP. */
   broadcast() {
-    const msg = JSON.stringify({ rev: this.rev });
+    this.send({ rev: this.rev });
+  }
+
+  /** Upload progress also travels as `{ up: clipId, have: chunksStored }`, without a rev bump. */
+  send(message) {
+    const msg = JSON.stringify(message);
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.send(msg); } catch { /* socket is closing */ }
     }
