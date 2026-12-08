@@ -11,6 +11,7 @@
 //   /api/blobs/:clip/:idx    encrypted file chunks
 //   /api/ws                  WebSocket: "something changed" pokes
 //   /api/link/:channel       relay for linking a new device by QR (E2E encrypted)
+//   /api/turn                short-lived TURN credentials for direct transfers (optional)
 import { LIMITS, json, err, readBody } from './util.js';
 
 export { Vault } from './vault.js';
@@ -72,6 +73,8 @@ async function route(request, env, url) {
     return registry.fetch(`https://registry/link/${link[1]}`, { method: 'POST', body, headers: { 'X-Vault-Id': vaultId } });
   }
 
+  if (path === '/api/turn' && method === 'GET') return turn(env, vaultId);
+
   if (!/^\/api\/(vault|ws|clips|blobs)(\/|$)/.test(path)) return err(404, 'not found');
 
   // Hand over to the vault's own object. It gets the vault id, never the secret.
@@ -80,6 +83,33 @@ async function route(request, env, url) {
   headers.delete('Sec-WebSocket-Protocol');
   headers.set('X-Vault-Id', vaultId);
   return env.VAULT.get(env.VAULT.idFromName(vaultId)).fetch(new Request(request, { headers }));
+}
+
+// Optional TURN relay (Cloudflare Realtime). When two devices can't reach each other
+// directly, it forwards their already-encrypted traffic without storing it. It's off
+// unless the TURN_KEY_ID and TURN_KEY_API_TOKEN secrets are set, and only devices in a
+// vault on this server get credentials, which expire after a day.
+let turnCache = null; // { at, iceServers }
+const TURN_TTL_S = 86400;
+
+async function turn(env, vaultId) {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return json({ iceServers: [] });
+  const check = await env.VAULT.get(env.VAULT.idFromName(vaultId)).fetch('https://vault/api/vault', { headers: { 'X-Vault-Id': vaultId } });
+  if (!check.ok) return check;
+  if (!turnCache || Date.now() - turnCache.at > (TURN_TTL_S / 2) * 1000) {
+    const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID)}/credentials/generate-ice-servers`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl: TURN_TTL_S }),
+    });
+    if (!res.ok) {
+      console.error('TURN credentials failed', res.status);
+      return json({ iceServers: [] });
+    }
+    const data = await res.json();
+    turnCache = { at: Date.now(), iceServers: Array.isArray(data.iceServers) ? data.iceServers : [] };
+  }
+  return json({ iceServers: turnCache.iceServers });
 }
 
 export default {

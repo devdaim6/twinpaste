@@ -12,7 +12,7 @@
 // office networks block it), fetch() throws a DirectError.
 import { sealSignal, openSignal, encryptChunk, decryptChunk } from './crypto.js';
 
-const ICE_SERVERS = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+const STUN = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 const SLICE = 64 * 1024; // data channel messages stay well under every browser's limit
 const HIGH_WATER = 4 * 1024 * 1024;
 const FIND_MS = 4000; // how long to wait for the device holding the file to answer
@@ -37,9 +37,11 @@ export class Direct {
    * hasFile:   (clipId) => { chunks } | null, a direct file this device holds
    * readChunk: (clipId, index) => Promise<Uint8Array>, plaintext part `index` of a held file
    * onRelay:   (clipId) => void, another device asks us to upload a held file to the server
+   * ice:       () => Promise<RTCIceServer[]>, optional: STUN and TURN servers that replace the default STUN
    */
-  constructor({ key, send, hasFile, readChunk, onRelay }) {
+  constructor({ key, send, hasFile, readChunk, onRelay, ice }) {
     Object.assign(this, { key, send, hasFile, readChunk, onRelay });
+    this.ice = ice || (async () => []);
     this.me = null;
     this.peers = new Set();
     this.sessions = new Map(); // session id -> { onDescription }
@@ -92,6 +94,16 @@ export class Direct {
     else if ((m.t === 'offer' || m.t === 'answer') && typeof m.sdp === 'string') this.sessions.get(m.sid)?.onDescription(from, m);
   }
 
+  /** STUN to find a direct route, plus the TURN relay when one is set up and allowed. */
+  async servers() {
+    try {
+      const extra = await this.ice();
+      return extra.length ? extra : STUN;
+    } catch {
+      return STUN;
+    }
+  }
+
   // Receiving
 
   /**
@@ -136,7 +148,7 @@ export class Direct {
             clearTimeout(findTimer);
             onConnecting?.();
             openTimer = setTimeout(() => fail(new DirectError('connect', "Couldn't connect directly.", holder)), CONNECT_MS);
-            pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+            pc = new RTCPeerConnection({ iceServers: await this.servers() });
             pc.onconnectionstatechange = () => {
               if (pc.connectionState === 'failed') fail(new DirectError('connect', "Couldn't connect directly.", holder));
             };
@@ -203,7 +215,7 @@ export class Direct {
   async serve(to, { clip: clipId, sid }) {
     if (this.sessions.has(sid)) return;
     const key = await this.key();
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: await this.servers() });
     const channel = pc.createDataChannel('file', { ordered: true });
     channel.binaryType = 'arraybuffer';
     channel.bufferedAmountLowThreshold = HIGH_WATER / 4;

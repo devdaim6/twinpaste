@@ -404,6 +404,11 @@ async function main() {
     await laptop.remove(offered.id);
   });
 
+  await test('TURN credentials are off unless configured, and need a vault credential', async () => {
+    assert.deepEqual(await laptop.iceServers(), []);
+    assert.equal((await fetch(`${BASE}/api/turn`)).status, 401);
+  });
+
   await test('the WebSocket refuses a bad credential', async () => {
     const ws = new WebSocket(BASE.replace(/^http/, 'ws') + '/api/ws', ['twinpaste', 'x'.repeat(43)]);
     const opened = await new Promise((resolve) => {

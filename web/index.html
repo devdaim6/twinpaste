@@ -170,6 +170,13 @@
           <span>Store a file on the server when no other device is online</span>
         </label>
         <p class="fine">When this is off, files only go straight between devices that have Twinpaste open at the same time and are never stored on the server. Files over 25 MB always go directly.</p>
+        <div id="turn-field" hidden>
+          <label class="switch">
+            <input type="checkbox" id="set-turn">
+            <span>Use the relay when two devices can't connect directly</span>
+          </label>
+          <p class="fine">Some networks block direct connections. The relay passes the encrypted file through Cloudflare without storing it.</p>
+        </div>
       </div>
 
       <dl class="stats" id="stats"></dl>

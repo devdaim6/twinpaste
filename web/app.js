@@ -37,6 +37,7 @@ const downloads = new Map(); // clip id -> { controller, p, state, promise }
 let direct = null; // device-to-device transfers (direct.js)
 const held = new Map(); // direct files this device sent: id -> { blob, name, mime, chunks, thumb }
 const relaying = new Set();
+let ice = null; // { at, servers }: STUN/TURN from the server, refreshed every few hours
 const HELD_PERSIST_MAX = 64 * 1024 * 1024; // bigger files are offered only while this page stays open
 let newKey = '';
 let offer = null; // pending "show a code" link offer on the setup screen
@@ -390,6 +391,19 @@ function prefetchDirect(ids) {
   }
 }
 
+/**
+ * The TURN relay, if this server has one: used only when two devices can't reach each
+ * other directly. It forwards the encrypted data without storing it. Each device can
+ * turn it off in Settings (it costs the server's owner a little per GB).
+ */
+async function iceServers() {
+  if (cfg?.noTurn) return [];
+  if (!ice || Date.now() - ice.at > 6 * 3600 * 1000) ice = { at: Date.now(), servers: await client.iceServers() };
+  return ice.servers;
+}
+
+const hasTurn = (servers) => servers.some((s) => [].concat(s.urls).some((u) => /^turns?:/.test(u)));
+
 /** Uploads cut off by a reload or a closed tab pick up where they stopped. */
 async function resumeUploads() {
   for (const u of await pendingUploads.all()) {
@@ -575,7 +589,7 @@ function progressText(c) {
     if (dl.state === 'find') return `Looking for ${from}…`;
     if (dl.state === 'direct') return `Receiving from ${from} · ${Math.round(dl.p * 100)}%`;
     if (dl.state === 'waiting') return `Waiting for ${from} to open Twinpaste…`;
-    if (dl.state === 'blocked') return `Can't connect to ${from} directly. Waiting for it to upload…`;
+    if (dl.state === 'blocked') return `Can't reach ${from} from this network. Waiting for it to upload…`;
     return `Downloading · ${Math.round(dl.p * 100)}%`;
   }
   if (c.uploading) {
@@ -1262,7 +1276,9 @@ async function start() {
     hasFile: (id) => held.get(id) || null,
     readChunk: async (id, i) => new Uint8Array(await held.get(id).blob.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES).arrayBuffer()),
     onRelay: (id) => relayHeld(id),
+    ice: iceServers,
   });
+  ice = null;
   held.clear();
   for (const f of await heldFiles.all()) if (f.blob instanceof Blob) held.set(f.id, f);
   $('setup').hidden = true;
@@ -1348,6 +1364,9 @@ window.onAndroidAction = async () => {
 async function openSettings() {
   $('set-device').value = cfg.device;
   $('set-relay').checked = !!cfg.relay;
+  $('set-turn').checked = !cfg.noTurn;
+  $('turn-field').hidden = true;
+  client.iceServers().then((servers) => { $('turn-field').hidden = !hasTurn(servers); });
   $('set-server-field').hidden = !bridge;
   $('set-server').value = cfg.server || '';
   $('set-key').textContent = cfg.key;
@@ -1490,6 +1509,10 @@ function wire() {
 
   // Settings
   $('open-settings').addEventListener('click', openSettings);
+  $('set-turn').addEventListener('change', (e) => {
+    cfg.noTurn = !e.target.checked;
+    saveCfg();
+  });
   $('set-relay').addEventListener('change', (e) => {
     cfg.relay = e.target.checked;
     saveCfg();

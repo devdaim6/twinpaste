@@ -78,6 +78,18 @@ Change these in [`wrangler.toml`](wrangler.toml), then deploy again. If you used
 | `TTL_DAYS` | `7` | Unpinned clips are deleted after this many days |
 | `MAX_VAULTS` | `1` | How many vaults this server accepts. Raise it to share the server with family or friends; each vault stays separate and private |
 
+### Optional: a relay for networks that block direct transfers
+
+Files go straight between your devices. Some mobile and office networks block that. A TURN relay gets around it: it passes the already-encrypted file through Cloudflare and stores nothing. It's off unless you set it up, and it isn't free: Cloudflare charges about $0.05 per GB that goes through the relay. It's only used when a direct connection fails.
+
+1. In the Cloudflare dashboard, open **Realtime → TURN Server** and create a key. Copy the key ID and the secret (the secret is shown once).
+2. Give them to your Worker:
+   ```sh
+   npx wrangler secret put TURN_KEY_ID
+   npx wrangler secret put TURN_KEY_API_TOKEN
+   ```
+3. Each device can turn the relay off under **Settings → Files**.
+
 To use your own domain, add a [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) to the `twinpaste` Worker in the Cloudflare dashboard.
 
 ## Develop

@@ -277,6 +277,16 @@ export class VaultClient {
     return this.json(`/api/clips/${id}`, { method: 'PATCH', json: { relay: chunks } });
   }
 
+  /** STUN/TURN servers for direct transfers, if the server has a TURN relay set up; [] otherwise. */
+  async iceServers() {
+    try {
+      const { iceServers } = await this.json('/api/turn');
+      return Array.isArray(iceServers) ? iceServers : [];
+    } catch {
+      return [];
+    }
+  }
+
   /** Indexes of the chunks the server holds for a clip (to resume a transfer). */
   async storedChunks(id, signal) {
     return (await retry(() => this.json(`/api/blobs/${id}`, { signal }), signal)).have;
