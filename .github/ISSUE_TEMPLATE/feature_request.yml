@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest something ClipVault should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: Describe the situation, not only the solution. For example, "I copy codes on my phone and want them on my laptop without opening the app."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you'd like it to work

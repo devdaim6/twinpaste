@@ -1,0 +1,36 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Web app (desktop browser)
+        - Web app (iPhone / iPad)
+        - Android app
+        - Command line
+        - Server / deploying
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Browser or OS version, and the app version if you use the Android app.
+      placeholder: Safari on iOS 18.1, Android app 1.0.0
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages or logs
+      description: Please remove your vault key and server address before pasting.
+      render: text
