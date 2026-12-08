@@ -1,5 +1,5 @@
 // App-shell cache so the PWA opens instantly (and offline). API calls are never cached.
-const CACHE = 'twinpaste-v3';
+const CACHE = 'twinpaste-v4';
 const SHELL = [
   './',
   'index.html',
@@ -10,6 +10,7 @@ const SHELL = [
   'vendor/qrcode.mjs',
   'manifest.webmanifest',
   'icons/icon.svg',
+  'fonts/geist-600.woff2',
   'icons/icon-192.png',
 ];
 

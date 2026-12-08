@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Twinpaste</title>
   <meta name="description" content="Your own end-to-end encrypted clipboard between devices.">
-  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121a2b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#16213a" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c1322" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Twinpaste">
@@ -15,15 +15,20 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <!-- Also sent as a header by the server; repeated here for the Android app, which serves these files itself. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <link rel="preload" href="fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <!-- Setup -->
   <main id="setup" class="setup" hidden>
-    <div class="setup-inner">
-      <h1 class="wordmark">Twinpaste</h1>
-      <p class="lede">A private clipboard between your devices. Clips are encrypted on the device before they leave it, so the server only ever stores ciphertext.</p>
+    <header class="band setup-band">
+      <div class="band-inner">
+        <h1 class="wordmark"><img class="logo" src="icons/icon.svg" width="28" height="28" alt=""> Twinpaste</h1>
+        <p class="lede">A private clipboard between your devices. Clips are encrypted before they leave the device, so the server only ever stores ciphertext.</p>
+      </div>
+    </header>
+    <div class="setup-inner card">
 
       <label class="field" id="server-field" hidden>
         <span>Server URL</span>
@@ -77,8 +82,9 @@
 
   <!-- App -->
   <div id="app" class="app" hidden>
-    <header class="topbar">
-      <span class="wordmark small">Twinpaste</span>
+    <header class="band app-band">
+    <div class="topbar">
+      <span class="wordmark small"><img class="logo" src="icons/icon.svg" width="24" height="24" alt=""> Twinpaste</span>
       <span class="status" id="status" aria-live="polite"><i></i><span>Connecting</span></span>
       <button class="ghost small" id="open-pair" type="button">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="6" height="6" rx="1"/><rect x="14.5" y="3.5" width="6" height="6" rx="1"/><rect x="3.5" y="14.5" width="6" height="6" rx="1"/><path d="M14.5 14.5h2v2h-2zM18.5 18.5h2v2h-2zM14.5 19.5h1M19.5 14.5v1" stroke-linecap="round"/></svg>
@@ -87,8 +93,10 @@
       <button class="icon-btn" id="open-settings" type="button" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
       </button>
+    </div>
     </header>
 
+    <div class="app-body">
     <section class="composer" id="composer">
       <textarea id="input" rows="3" placeholder="Type or paste here, or drop a file" aria-label="Clip text"></textarea>
       <div class="upload" id="upload" hidden>
@@ -122,6 +130,7 @@
       <div class="qr" id="empty-qr" role="img" aria-label="QR code containing your vault pairing link"></div>
       <p class="warn" id="empty-warn" hidden></p>
       <p class="fine">This code is also under <b>Pair device</b>.</p>
+    </div>
     </div>
   </div>
 

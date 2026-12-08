@@ -501,9 +501,10 @@ function clipEl(c, fresh, newest) {
   const once = !c.error && c.header.once;
 
   const meta = h('div', { class: 'clip-meta' },
+    deviceBadge(c.error ? '?' : c.header.from),
     h('span', { class: 'from' }, c.error ? 'Unreadable' : c.header.from || 'Unknown device'),
     h('time', { datetime: new Date(c.created).toISOString(), title: new Date(c.created).toLocaleString() }, ago(c.created)),
-    c.pinned ? h('span', { class: 'tag' }, 'Pinned') : null,
+    c.pinned ? h('span', { class: 'tag pin-tag' }, 'Pinned') : null,
     once ? h('span', { class: 'tag warn-tag' }, 'One-time') : null,
   );
   const actions = h('div', { class: 'clip-actions' });
@@ -549,6 +550,14 @@ function clipEl(c, fresh, newest) {
   }
   actions.append(btn('Delete', 'small del', () => deleteClip(c.id)));
   return h('article', { class: cls.join(' '), 'data-id': c.id }, meta, body, actions);
+}
+
+// A round badge with the device's first letter, tinted the same way every time for the same name.
+function deviceBadge(name) {
+  const n = (name || '?').trim() || '?';
+  let hash = 0;
+  for (const ch of n) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return h('span', { class: `badge tone-${hash % 3}`, 'aria-hidden': 'true' }, [...n][0].toUpperCase());
 }
 
 function singleUrl(text) {
