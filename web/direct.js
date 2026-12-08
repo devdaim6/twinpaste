@@ -20,6 +20,24 @@ const CONNECT_MS = 15000; // and for the connection to open after that
 const GATHER_MS = 2500;
 const MAX_SEALED = 2 * 1024 * 1024;
 
+// Text clips that travel only between devices. The app and the CLI both keep a history
+// of these and swap it when they meet, so they share the wire format and the checks.
+
+export const LOCAL_TTL_MS = 7 * 86400 * 1000; // they expire like server clips
+export const LOCAL_SHARE_MAX = 100; // how many recent clips a device hands to one that catches up
+const MAX_TEXT_CHARS = 900_000;
+
+/** What goes on the wire for a device-to-device clip. */
+export const toWire = (c) => ({ id: c.id, created: c.created, expires: c.expires, pinned: !!c.pinned, pinAt: c.pinAt || 0, header: c.header });
+
+/** Anyone with the vault key can send these, so check the shape like a server clip. */
+export function validTextClip(c) {
+  const h = c?.header;
+  return typeof c.id === 'string' && /^[0-9a-f-]{36}$/.test(c.id) && Number.isFinite(c.created) && Number.isFinite(c.expires) &&
+    !!h && typeof h === 'object' && h.kind === 'text' && typeof h.text === 'string' && h.text.length <= MAX_TEXT_CHARS &&
+    (h.from === undefined || typeof h.from === 'string');
+}
+
 export class DirectError extends Error {
   /** kind: 'offline' (no other device online), 'no_holder' (nobody has it), 'connect' (couldn't connect) */
   constructor(kind, message, peer = null) {

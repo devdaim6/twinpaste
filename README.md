@@ -60,6 +60,8 @@ twinpaste watch --copy        # put every clip from your phone on this computer'
 
 The pairing link is under **Pair device → Copy link** in the app.
 
+Text goes device to device here too: `send` delivers it to the devices that have Twinpaste open, `latest` and `list` ask them for what you missed, and `watch` stays connected. If no other device is online, the clip waits on this computer and goes out the next time `twinpaste` runs while one is. Add `--via-server` to store a clip on the server instead. Files from the command line always go through the server.
+
 ## How the encryption works
 
 Your **vault key** is 24 random characters (120 bits), like `7K2M-QX9D-…`. Every device derives two values from it with PBKDF2-SHA256:

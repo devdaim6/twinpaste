@@ -10,7 +10,7 @@ import qrcode from './vendor/qrcode.mjs';
 import {
   pendingUploads, heldFiles, localClips, tombstones, chunkStore, forgetChunks, keepChunksFor, clearTransfers,
 } from './transfers.js';
-import { Direct, DirectError } from './direct.js';
+import { Direct, DirectError, toWire, validTextClip, LOCAL_TTL_MS, LOCAL_SHARE_MAX } from './direct.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'twinpaste';
@@ -43,8 +43,6 @@ const held = new Map(); // direct files this device sent: id -> { blob, name, mi
 const relaying = new Set();
 let ice = null; // { at, servers }: STUN/TURN from the server, refreshed every few hours
 const gone = new Map(); // deleted device-to-device clips: id -> keep the tombstone until
-const LOCAL_TTL_MS = 7 * 86400 * 1000; // device-to-device clips expire like server ones
-const LOCAL_SHARE_MAX = 100; // how many recent clips a device hands to one that catches up
 const HELD_PERSIST_MAX = 64 * 1024 * 1024; // bigger files are offered only while this page stays open
 let newKey = '';
 let offer = null; // pending "show a code" link offer on the setup screen
@@ -287,8 +285,6 @@ async function sendTextDirect(text, once) {
   return true;
 }
 
-const toWire = (c) => ({ id: c.id, created: c.created, expires: c.expires, pinned: c.pinned, pinAt: c.pinAt || 0, header: c.header });
-
 async function keepLocal(c) {
   const ct = await encryptClip(await client.key(), c.id, c.header);
   await localClips.put({ id: c.id, ct, created: c.created, expires: c.expires, pinned: c.pinned, pinAt: c.pinAt || 0 });
@@ -310,17 +306,9 @@ async function loadLocal() {
     }
     try {
       const header = await decryptClip(key, r.id, r.ct);
-      if (validLocal({ ...r, header })) clips.set(r.id, { ...r, header, error: false, local: true });
+      if (validTextClip({ ...r, header })) clips.set(r.id, { ...r, header, error: false, local: true });
     } catch { /* not readable with this key: skip */ }
   }
-}
-
-// Anyone with the vault key can send these, so check the shape like a server clip.
-function validLocal(c) {
-  const h = c?.header;
-  return typeof c.id === 'string' && /^[0-9a-f-]{36}$/.test(c.id) && Number.isFinite(c.created) && Number.isFinite(c.expires) &&
-    h && typeof h === 'object' && h.kind === 'text' && typeof h.text === 'string' && h.text.length <= MAX_TEXT_BYTES &&
-    (h.from === undefined || typeof h.from === 'string');
 }
 
 /** Messages from other online devices: new clips, deletes, and "catch me up". */
@@ -342,7 +330,7 @@ async function onDirectMessage(from, m) {
   const fresh = [];
   for (const raw of m.items.slice(0, LOCAL_SHARE_MAX)) {
     const item = { ...raw, header: { ...raw?.header, direct: true } };
-    if (!validLocal(item) || gone.has(item.id)) continue;
+    if (!validTextClip(item) || gone.has(item.id)) continue;
     if (item.header.from !== undefined) item.header.from = String(item.header.from).slice(0, 60);
     const mine = clips.get(item.id);
     if (mine) {
