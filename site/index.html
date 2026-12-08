@@ -21,6 +21,7 @@
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121a2b" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
   <link rel="icon" href="img/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
@@ -194,6 +195,7 @@
       --band: #16213a;
       --band-text: #c3cbde;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, Roboto, sans-serif;
+      --display: "Geist", var(--sans);
       --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
       --ease: cubic-bezier(0.16, 1, 0.3, 1);
       color-scheme: light dark;
@@ -269,6 +271,9 @@
     .stars { font-variant-numeric: tabular-nums; padding-left: var(--s2); border-left: 1px solid var(--line); color: var(--text-2); }
 
     /* Shared type */
+    /* Geist SemiBold (SIL OFL 1.1, fonts/OFL.txt), cut down to Latin, for headings only */
+    @font-face { font-family: "Geist"; src: url("fonts/geist-600.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+    h1, h2, h3, .brand { font-family: var(--display); }
     h1 { font-size: clamp(2.25rem, 1.1rem + 5vw, 5rem); line-height: 1.04; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 var(--s5); text-wrap: balance; }
     h1 .line { display: block; }
     h2 { font-size: clamp(1.875rem, 1.2rem + 2.6vw, 3rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 600; margin: 0 0 var(--s4); text-wrap: balance; }
