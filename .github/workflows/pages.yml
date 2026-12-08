@@ -29,7 +29,8 @@ jobs:
         run: |
           mkdir -p _site/img
           cp -r site/. _site/
-          cp docs/screenshots/*.png web/icons/icon.svg _site/img/
+          cp docs/screenshots/*.png web/icons/icon.svg web/icons/icon-192.png web/icons/apple-touch-icon.png _site/img/
+          sed -i "s/__LASTMOD__/$(date -u +%Y-%m-%d)/" _site/sitemap.xml
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
