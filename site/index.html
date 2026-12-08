@@ -304,6 +304,13 @@
                   radial-gradient(rgb(255 255 255 / 13%) 1px, transparent 1.2px) 0 0 / 24px 24px;
       -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 45%, transparent 100%);
               mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 45%, transparent 100%); }
+    /* Wave grid: the same dots drawn on a canvas, lifted by ripples from the pointer.
+       Without JS, or with reduced motion, the static CSS dots above stay. */
+    .wave-grid { display: none; position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; pointer-events: none;
+      -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 45%, transparent 100%);
+              mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 45%, transparent 100%); }
+    .hero-band.waving .wave-grid { display: block; }
+    .hero-band.waving::before { background: radial-gradient(640px 360px at 50% 0%, rgb(108 201 161 / 16%), transparent 70%); }
     .hero-band .hero h1 { color: #fff; }
     .hero-band .lede { color: var(--band-text); }
     .hero-band .btn { border-color: rgb(255 255 255 / 28%); background: transparent; color: #fff; }
@@ -521,6 +528,7 @@
 
   <main>
     <div class="hero-band">
+    <canvas class="wave-grid" aria-hidden="true"></canvas>
     <section class="container hero">
       <h1><span class="line">Copy on one device.</span> <span class="line">Paste on all the others.</span></h1>
       <p class="lede">Open-source, end-to-end encrypted clipboard sync you host yourself. The server only ever sees ciphertext.</p>
@@ -793,6 +801,50 @@ twinpaste watch --copy</pre>
     (function () {
       document.documentElement.classList.add('js');
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('.flow animateMotion').forEach(function (a) { a.remove(); });
+
+      // Hero wave grid: each ripple is a ring that spreads out and fades; dots on the ring rise and turn green.
+      (function () {
+        var band = document.querySelector('.hero-band'), canvas = band && band.querySelector('.wave-grid');
+        if (!canvas || !canvas.getContext || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        var ctx = canvas.getContext('2d'), GAP = 24, ripples = [], w = 0, h = 0, dpr = 1, running = false, visible = true, lastDrop = 0, idleAt = 0;
+        function size() {
+          dpr = Math.min(window.devicePixelRatio || 1, 2); w = band.clientWidth; h = band.clientHeight;
+          canvas.width = w * dpr; canvas.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        function drop(x, y, now) { ripples.push({ x: x, y: y, t0: now }); if (ripples.length > 10) ripples.shift(); }
+        function frame(now) {
+          if (!running) return;
+          ripples = ripples.filter(function (r) { return now - r.t0 < 2600; });
+          if (now - idleAt > 2200) { idleAt = now; drop(w * (0.2 + Math.random() * 0.6), h * (0.15 + Math.random() * 0.4), now); }
+          ctx.clearRect(0, 0, w, h);
+          for (var y = GAP / 2; y < h; y += GAP) {
+            for (var x = GAP / 2; x < w; x += GAP) {
+              var lift = 0;
+              for (var i = 0; i < ripples.length; i++) {
+                var r = ripples[i], age = (now - r.t0) / 1000, dx = x - r.x, dy = y - r.y;
+                var off = Math.sqrt(dx * dx + dy * dy) - age * 260;
+                if (off > -90 && off < 90) lift += Math.exp(-off * off / 1800) * Math.exp(-age * 1.3);
+              }
+              if (lift > 1) lift = 1;
+              ctx.fillStyle = lift > 0.04 ? 'rgba(108,201,161,' + (0.15 + lift * 0.7).toFixed(2) + ')' : 'rgba(255,255,255,0.13)';
+              ctx.beginPath(); ctx.arc(x, y - lift * 6, 1 + lift * 1.6, 0, 6.2832); ctx.fill();
+            }
+          }
+          requestAnimationFrame(frame);
+        }
+        function sync() {
+          var go = visible && !document.hidden;
+          if (go && !running) { running = true; requestAnimationFrame(frame); } else if (!go) running = false;
+        }
+        band.addEventListener('pointermove', function (e) {
+          var now = performance.now(); if (now - lastDrop < 140) return; lastDrop = now; idleAt = now;
+          var box = band.getBoundingClientRect(); drop(e.clientX - box.left, e.clientY - box.top, now);
+        });
+        new IntersectionObserver(function (es) { visible = es[0].isIntersecting; sync(); }).observe(band);
+        document.addEventListener('visibilitychange', sync);
+        new ResizeObserver(size).observe(band);
+        size(); band.classList.add('waving'); sync();
+      })();
 
       // Point repository links at this repo. On GitHub Pages the address is
       // <owner>.github.io/<repo>/, so read it from the URL; elsewhere use the meta tag.
