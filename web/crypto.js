@@ -119,10 +119,14 @@ export const isLinkCode = (code) => LINK_CODE.test(String(code));
 export async function linkFingerprint(code) {
   const m = LINK_CODE.exec(String(code));
   if (!m) throw new Error('Not a valid link code.');
+  // 8 characters from the vault key alphabet, 5 bits each: 40 bits. Finding another key
+  // pair with the same code takes about a trillion tries, far beyond the 5-minute window.
   const digest = new Uint8Array(await subtle.digest('SHA-256', fromB64url(m[2])));
-  const n = ((digest[0] << 16) | (digest[1] << 8) | digest[2]) % 1_000_000;
-  const s = String(n).padStart(6, '0');
-  return `${s.slice(0, 3)} ${s.slice(3)}`;
+  let bits = 0n;
+  for (const b of digest.subarray(0, 5)) bits = (bits << 8n) | BigInt(b);
+  let s = '';
+  for (let i = 7; i >= 0; i--) s += ALPHABET[Number((bits >> BigInt(i * 5)) & 31n)];
+  return `${s.slice(0, 4)} ${s.slice(4)}`;
 }
 
 /** New device: make an offer. `code` goes into the QR; keep the rest in memory. */

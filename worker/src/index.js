@@ -90,6 +90,11 @@ export default {
       return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
     }
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (env.LIMITER) {
+      const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+      const { success } = await env.LIMITER.limit({ key: ip });
+      if (!success) return withCors(err(429, 'too many requests, slow down', 'rate_limited'));
+    }
     try {
       return withCors(await route(request, env, url));
     } catch (e) {

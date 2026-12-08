@@ -59,7 +59,10 @@ export class Registry extends DurableObject {
         const data = await request.text();
         if (!data || data.length > LIMITS.maxLinkBody) return err(413, 'link message too large');
         if (this.sql.exec('SELECT COUNT(*) AS n FROM links').one().n >= LIMITS.maxLinks) return err(429, 'too many pending links', 'busy');
-        this.sql.exec('INSERT OR REPLACE INTO links (id, data, expires) VALUES (?, ?, ?)', link[1], data, now + LIMITS.linkTtlMs);
+        // First answer wins. Nobody can replace a message that is already waiting.
+        const added = this.sql.exec('INSERT INTO links (id, data, expires) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id',
+          link[1], data, now + LIMITS.linkTtlMs).toArray().length;
+        if (!added) return err(409, 'this device was already answered', 'link_taken');
         return json({ ok: true });
       }
 

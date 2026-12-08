@@ -19,7 +19,11 @@ The first 32 bytes are the AES-256-GCM key. The last 32 bytes are the *vault sec
 
 **Pairing link.** `https://server/#k=<key>`. The key is in the URL fragment, which browsers do not send in requests. The app removes it from the address bar and history as soon as it loads.
 
-**Linking a device by showing a code.** The new device generates a one-time P-256 key pair and shows `#link=<channel>.<public key>` as a QR code. A connected device scans it, derives a shared key with ECDH and HKDF-SHA256 (bound to both public keys and the channel), and posts the vault key encrypted with AES-256-GCM. The server relays it once and deletes it, and only lets devices that already belong to a vault post. Because the public key travels from screen to camera, the server can't substitute its own. Both devices show a six-digit code derived from that public key, and the connected device asks you to check it matches before sending the key, so a link or QR code from someone else can't trick you into adding their device.
+**Linking a device by showing a code.** The new device generates a one-time P-256 key pair and shows `#link=<channel>.<public key>` as a QR code. A connected device scans it, derives a shared key with ECDH and HKDF-SHA256 (bound to both public keys and the channel), and posts the vault key encrypted with AES-256-GCM. The server relays it once and deletes it, only lets devices that already belong to a vault post, and keeps the first answer: a second one for the same code is refused. Because the public key travels from screen to camera, the server can't substitute its own. Both devices show an 8-character code (40 bits) derived from that public key, and the connected device asks you to check it matches before sending the key, so a link or QR code from someone else can't trick you into adding their device.
+
+**Pairing names a server.** A pairing link or QR code also says which server the vault is on. When the Android app is given one for a server it isn't using yet, it shows that server's name and asks before switching, and you still press **Open vault** yourself. After that, the app's content security policy only lets it connect to that server.
+
+**Android.** The **Send clipboard** and **Copy latest** shortcuts and the Quick Settings tile go through a component other apps can't open, so another app can't make Twinpaste upload your clipboard or copy a clip. Release APKs are only ever signed with the project's release key; the release build fails without it.
 
 **Server.** A Cloudflare Worker routes requests to one SQLite-backed Durable Object per vault. By default the first vault claims the server (`MAX_VAULTS = 1`), so nobody else can use it. Clips expire after `TTL_DAYS` unless pinned, and limits apply to clip count, storage, file size and pending uploads.
 
@@ -27,6 +31,7 @@ The first 32 bytes are the AES-256-GCM key. The last 32 bytes are the *vault sec
 
 - When clips are created, deleted or pinned, and how big they are (ciphertext sizes).
 - How many devices are connected, and their IP addresses (as any web server can).
+- When each clip expires and whether it is pinned.
 - That a vault exists, identified only by a hash.
 
 It cannot see clip text, file contents, file names, device names or the vault key.
@@ -38,5 +43,6 @@ It cannot see clip text, file contents, file names, device names or the vault ke
 - Devices store the key. The vault key is kept in the browser's local storage, or in the Android app's private storage, which is excluded from backups. A device that is compromised, or unlocked in someone else's hands, exposes the vault. Use **Disconnect this device** on devices you stop using.
 - The app always generates keys. If you type your own instead, its strength is only as good as what you typed.
 - Claim your server straight away. Until the first vault is created, anyone who finds your server's address can claim it. Create your vault right after deploying (and after **Delete vault**, if you deleted it). Raise `MAX_VAULTS` only for people you trust.
-- Others can use up your request quota. The free plan allows a fixed number of requests a day. Someone who knows your address can spend that quota with junk requests, which makes the service stop until the next day. They still can't read or change your clips. If this happens, add a [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) for `/api/` in the Cloudflare dashboard.
+- Others can use up your request quota. The free plan allows a fixed number of requests a day. Someone who knows your address can spend that quota with junk requests, which makes the service stop until the next day. They still can't read or change your clips. The Worker caps each IP address at 600 requests a minute, which slows this down. For a stricter limit, add a [rate limiting rule](https://developers.cloudflare.com/waf/rate-limiting-rules/) for `/api/` in the Cloudflare dashboard.
+- Delete and one-time are only as good as the server. An honest server deletes clips for good, but a hostile one could keep a copy of the ciphertext and serve it again later. It still can't read it.
 - There is no forward secrecy. One key encrypts everything in the vault, so a leaked key exposes all clips that haven't expired. Short expiry and one-time clips limit how much that is.

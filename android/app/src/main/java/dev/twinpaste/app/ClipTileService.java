@@ -24,7 +24,7 @@ public class ClipTileService extends TileService {
     @SuppressWarnings("deprecation")
     @SuppressLint("StartActivityAndCollapseDeprecated") // the Intent overload only runs below API 34
     public void onClick() {
-        Intent intent = new Intent(this, MainActivity.class)
+        Intent intent = new Intent().setClassName(this, MainActivity.SHORTCUT_ALIAS)
                 .setAction(MainActivity.ACTION_SEND_CLIPBOARD)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (Build.VERSION.SDK_INT >= 34) {

@@ -812,6 +812,13 @@ async function checkServer() {
 }
 
 function showSetup(message = '') {
+  // Setup may need a different server than the one this page is locked to: start fresh.
+  if (document.querySelector('meta[data-lock]')) {
+    sessionStorage.setItem('twinpaste-setup-message', message);
+    return location.reload();
+  }
+  message ||= sessionStorage.getItem('twinpaste-setup-message') || '';
+  sessionStorage.removeItem('twinpaste-setup-message');
   disconnect();
   client = null;
   $('app').hidden = true;
@@ -846,7 +853,7 @@ async function finishSetup(keyOverride) {
       return;
     }
     key = p.key;
-    if (bridge && p.server && !setupServer()) $('server-url').value = p.server;
+    if (bridge && p.server && !confirmServer(p.server)) return;
   }
   const server = setupServer();
   if (bridge && !/^https:\/\/[^\s/]+/.test(server)) {
@@ -881,13 +888,27 @@ async function finishSetup(keyOverride) {
   }
 }
 
+/**
+ * A pairing code also names its server, and joining sends every future clip there.
+ * Never switch servers behind the user's back: name the host and ask, even when no
+ * server is set yet, and then let them press "Open vault" themselves.
+ */
+function confirmServer(server) {
+  const current = setupServer();
+  if (current === server) return true;
+  const host = new URL(server).host;
+  const ok = confirm(current
+    ? `This code is for the server ${host}, not ${new URL(current).host}.\n\nOnly continue if ${host} is your own server.`
+    : `This code is for the server ${host}.\n\nOnly continue if ${host} is your own server.`);
+  if (ok) $('server-url').value = server;
+  return ok ? 'changed' : false;
+}
+
 function applyPairing(p, { submit = false } = {}) {
   if (bridge && p.server) {
-    // A pairing code also names its server. Never switch servers behind the user's back.
-    const current = setupServer();
-    if (current && current !== p.server &&
-        !confirm(`This code is for ${new URL(p.server).host}. Use it instead of ${new URL(current).host}?`)) return;
-    $('server-url').value = p.server;
+    const ok = confirmServer(p.server);
+    if (!ok) return;
+    if (ok === 'changed') submit = false;
   }
   selectTab('join', { focus: false });
   $('join-key').value = p.key;
@@ -934,7 +955,23 @@ function cancelOffer() {
 
 // App lifecycle
 
+/**
+ * The Android app's page policy has to allow any https server until one is chosen.
+ * Once it is, add a second policy that only allows that server. Browsers enforce
+ * every policy on the page, so this narrows what a script injected later could reach.
+ */
+function lockConnections() {
+  if (!bridge || !cfg?.server || document.querySelector('meta[data-lock]')) return;
+  const { host } = new URL(cfg.server);
+  const meta = document.createElement('meta');
+  meta.httpEquiv = 'Content-Security-Policy';
+  meta.content = `connect-src 'self' https://${host} wss://${host}`;
+  meta.dataset.lock = '';
+  document.head.append(meta);
+}
+
 async function start() {
+  lockConnections();
   client = new VaultClient({ base: apiBase(), secret: cfg.secret, aes: cfg.aes, device: cfg.device });
   $('setup').hidden = true;
   $('app').hidden = false;
@@ -1165,8 +1202,8 @@ function wire() {
     }
     cfg.server = server;
     saveCfg();
-    disconnect();
-    start();
+    // The page's connection policy is locked to the old server, so reload to pick up the new one.
+    location.reload();
   });
   $('set-key').addEventListener('click', (e) => e.currentTarget.classList.toggle('blurred'));
   $('copy-key').addEventListener('click', (e) => copyText(cfg.key, e.currentTarget));

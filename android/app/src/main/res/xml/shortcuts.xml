@@ -10,7 +10,7 @@
         <intent
             android:action="dev.twinpaste.app.SEND_CLIPBOARD"
             android:targetPackage="dev.twinpaste.app"
-            android:targetClass="dev.twinpaste.app.MainActivity" />
+            android:targetClass="dev.twinpaste.app.ShortcutAction" />
     </shortcut>
     <shortcut
         android:shortcutId="copy_latest"
@@ -21,6 +21,6 @@
         <intent
             android:action="dev.twinpaste.app.COPY_LATEST"
             android:targetPackage="dev.twinpaste.app"
-            android:targetClass="dev.twinpaste.app.MainActivity" />
+            android:targetClass="dev.twinpaste.app.ShortcutAction" />
     </shortcut>
 </shortcuts>

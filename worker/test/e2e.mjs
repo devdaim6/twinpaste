@@ -296,12 +296,13 @@ async function main() {
     const offer = await createLinkOffer();
     const url = linkRequestUrl(BASE, offer.code);
     const fp = await linkFingerprint(offer.code);
-    assert.match(fp, /^\d{3} \d{3}$/);
+    assert.match(fp, /^[0-9A-Z]{4} [0-9A-Z]{4}$/, '8 characters, 40 bits');
     assert.equal(await linkFingerprint(parseLinkRequest(url).code), fp, 'both screens show the same code');
     assert.notEqual(await linkFingerprint((await createLinkOffer()).code), fp);
     assert.equal(parseLinkRequest(url).code, offer.code);
     assert.equal(await takeLink(BASE, offer), null); // nothing yet
     await laptop.answerLink(parseLinkRequest(url).code, { key: keyA });
+    await rejectsWith(phone.answerLink(offer.code, { key: keyA }), 'link_taken'); // first answer wins
     assert.equal((await takeLink(BASE, offer)).key, keyA);
     assert.equal(await takeLink(BASE, offer), null, 'link messages are one-shot');
     // Someone else holding a different private key can't open a message meant for this offer.

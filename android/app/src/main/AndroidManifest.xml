@@ -43,15 +43,15 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- Launcher shortcuts and the Quick Settings tile. -->
-            <intent-filter>
-                <action android:name="dev.twinpaste.app.SEND_CLIPBOARD" />
-                <action android:name="dev.twinpaste.app.COPY_LATEST" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Launcher shortcuts and the Quick Settings tile go through this alias. It isn't
+             exported, so other apps can't make Twinpaste upload the clipboard or copy a clip. -->
+        <activity-alias
+            android:name=".ShortcutAction"
+            android:targetActivity=".MainActivity"
+            android:exported="false" />
 
         <service
             android:name=".ClipTileService"

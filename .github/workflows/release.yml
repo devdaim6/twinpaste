@@ -27,12 +27,14 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.TWINPASTE_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "TWINPASTE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          else
-            echo "::warning::No TWINPASTE_KEYSTORE_BASE64 secret, so the APK is signed with a debug key."
+          # Never publish a debug-signed APK: anyone can sign with the debug key, so Android
+          # would accept their build as an update to this app, with access to its stored vault key.
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Add the TWINPASTE_KEYSTORE_BASE64 secret (and the three others above) before releasing."
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "TWINPASTE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Build
         working-directory: android

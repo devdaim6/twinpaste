@@ -56,6 +56,8 @@ public class MainActivity extends Activity {
     private static final int MAX_SHARE_BYTES = 25 * 1024 * 1024 + 1; // JS rejects anything bigger with a friendly message
     static final String ACTION_SEND_CLIPBOARD = "dev.twinpaste.app.SEND_CLIPBOARD";
     static final String ACTION_COPY_LATEST = "dev.twinpaste.app.COPY_LATEST";
+    /** The non-exported alias the shortcuts and tile use. Only it may trigger those two actions. */
+    static final String SHORTCUT_ALIAS = "dev.twinpaste.app.ShortcutAction";
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -146,7 +148,8 @@ public class MainActivity extends Activity {
             } else if (Intent.ACTION_PROCESS_TEXT.equals(action)) {
                 CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
                 if (text != null) items.put(textItem(text));
-            } else if (ACTION_SEND_CLIPBOARD.equals(action) || ACTION_COPY_LATEST.equals(action)) {
+            } else if ((ACTION_SEND_CLIPBOARD.equals(action) || ACTION_COPY_LATEST.equals(action))
+                    && intent.getComponent() != null && SHORTCUT_ALIAS.equals(intent.getComponent().getClassName())) {
                 synchronized (this) {
                     pendingAction = ACTION_SEND_CLIPBOARD.equals(action) ? "send-clipboard" : "copy-latest";
                 }

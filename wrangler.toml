@@ -16,6 +16,13 @@ class_name = "Vault"
 name = "REGISTRY"
 class_name = "Registry"
 
+# Per-IP request cap, so someone who finds your URL can't burn through the free plan's
+# daily quota. 600 requests a minute is far above what your own devices use.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 600, period = 60 }
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Vault", "Registry"]

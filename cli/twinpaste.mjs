@@ -123,8 +123,10 @@ async function latest() {
   const { clips } = await clientFrom(loadConfig()).list();
   const c = clips.filter((x) => !x.error && x.header.kind === 'text').sort((a, b) => b.created - a.created)[0];
   if (!c) fail('no text clips yet');
-  process.stdout.write(c.header.text);
-  if (process.stdout.isTTY) process.stdout.write('\n');
+  // On a terminal, escape sequences in a clip could drive the terminal itself, so print
+  // only plain text (keeping line breaks). Piped output stays byte-for-byte.
+  if (process.stdout.isTTY) process.stdout.write(c.header.text.split(/\r?\n/).map(printable).join('\n') + '\n');
+  else process.stdout.write(c.header.text);
 }
 
 async function list() {
