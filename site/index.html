@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Twinpaste: an encrypted clipboard for all your devices</title>
+  <meta name="description" content="An open-source clipboard you host yourself on Cloudflare's free plan. Text, links and files are encrypted on your device before they leave it.">
+  <!-- Used when the page isn't served from <owner>.github.io/<repo> (local preview, custom domain). -->
+  <meta name="twinpaste-repo" content="devdaim6/twinpaste">
+  <meta property="og:title" content="Twinpaste">
+  <meta property="og:description" content="Copy on one device, paste on the others. End-to-end encrypted, self-hosted for free on Cloudflare.">
+  <meta property="og:image" content="img/phone.png">
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --bg: #f7f4ee;
+      --surface: #fdfbf7;
+      --raised: #efe9df;
+      --text: #1f1b16;
+      --text-2: #5e554a;
+      --muted: #736a5e;
+      --line: rgb(31 27 22 / 12%);
+      --accent: #1f6b52;
+      --accent-ink: #fff;
+      --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161513;
+        --surface: #1c1a18;
+        --raised: #262421;
+        --text: #efe9de;
+        --text-2: #aaa398;
+        --muted: #8f897f;
+        --line: rgb(239 233 222 / 12%);
+        --accent: #5fbf98;
+        --accent-ink: #0c1f18;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/26px var(--sans); }
+    a { color: inherit; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    nav { display: flex; align-items: center; gap: 24px; height: 64px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; text-decoration: none; }
+    .brand img { width: 24px; height: 24px; }
+    nav .links { margin-left: auto; display: flex; align-items: center; gap: 24px; font-size: 15px; }
+    nav .links a { text-decoration: none; color: var(--text-2); transition: color 150ms var(--ease); }
+    nav .links a:hover { color: var(--text); }
+
+    .button {
+      display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px;
+      border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
+      font-weight: 500; text-decoration: none; white-space: nowrap;
+      transition: background-color 150ms var(--ease), transform 120ms var(--ease);
+    }
+    .button:hover { background: var(--raised); }
+    .button:active { transform: scale(0.98); }
+    .button.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+    .button.primary:hover { filter: brightness(1.08); }
+    nav .button { min-height: 36px; padding: 0 16px; color: var(--text); }
+
+    .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 64px; align-items: center; padding: 64px 0 96px; }
+    h1 { font-size: 56px; line-height: 1.05; letter-spacing: -0.03em; font-weight: 500; margin: 0 0 24px; text-wrap: balance; }
+    .lede { font-size: 19px; line-height: 30px; color: var(--text-2); max-width: 34rem; margin: 0 0 32px; }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; }
+    .meta { margin-top: 24px; font: 13px/20px var(--mono); color: var(--muted); }
+    .meta i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; }
+
+    .device {
+      justify-self: center; width: min(340px, 100%); aspect-ratio: 390 / 760; overflow: hidden;
+      border-radius: 40px; border: 10px solid #1f1b16; background: #f7f4ee;
+      box-shadow: 0 24px 48px rgb(31 27 22 / 14%);
+    }
+    .device img { display: block; width: 100%; }
+
+    section { padding: 80px 0; border-top: 1px solid var(--line); }
+    h2 { font-size: 32px; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 16px; }
+    .section-lede { color: var(--text-2); max-width: 40rem; margin: 0 0 48px; }
+
+    .features { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; margin: 0; padding: 0; list-style: none; }
+    .features li { display: grid; grid-template-columns: 112px 1fr; gap: 16px; }
+    .features b { font: 500 13px/26px var(--mono); color: var(--muted); }
+    .features span { color: var(--text-2); }
+
+    .crypto { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: start; }
+    pre, code { font-family: var(--mono); }
+    pre {
+      margin: 0; padding: 24px; overflow-x: auto; border-radius: 14px; border: 1px solid var(--line);
+      background: var(--surface); font-size: 13.5px; line-height: 22px;
+    }
+    .crypto p { color: var(--text-2); margin: 0 0 16px; }
+    .crypto p strong { color: var(--text); font-weight: 500; }
+
+    ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 0 0 32px; display: grid; gap: 16px; max-width: 44rem; }
+    ol.steps li { counter-increment: step; display: grid; grid-template-columns: 32px 1fr; gap: 12px; color: var(--text-2); }
+    ol.steps li::before {
+      content: counter(step); display: grid; place-items: center; width: 24px; height: 24px; margin-top: 1px;
+      border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; font: 12px var(--mono); color: var(--text);
+    }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 48px; }
+    .two h3 { font-size: 17px; font-weight: 500; margin: 0 0 12px; }
+    .two p { color: var(--text-2); margin: 0 0 16px; }
+
+    footer { padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; gap: 24px; flex-wrap: wrap; }
+    footer a { color: var(--text-2); }
+
+    @media (max-width: 860px) {
+      .hero, .crypto, .two, .features { grid-template-columns: 1fr; }
+      .hero { gap: 48px; padding: 40px 0 64px; }
+      h1 { font-size: 40px; }
+      nav .links a:not(.button) { display: none; }
+      .features li { grid-template-columns: 1fr; gap: 4px; }
+      section { padding: 56px 0; }
+      pre { font-size: 12px; line-height: 20px; padding: 16px; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#"><img src="img/icon.svg" alt="">Twinpaste</a>
+      <div class="links">
+        <a href="#features">Features</a>
+        <a href="#security">Security</a>
+        <a href="#setup">Set up</a>
+        <a class="button" data-gh="" href="#">GitHub</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div>
+        <h1>Copy on one device. Paste on all the others.</h1>
+        <p class="lede">Twinpaste is an open-source clipboard you host yourself, free, on Cloudflare. Text, links and files are encrypted on your device before they leave it, so the server only ever stores ciphertext.</p>
+        <div class="actions">
+          <a class="button primary" href="#setup">Deploy your own</a>
+          <a class="button" data-gh="/releases/latest/download/twinpaste.apk" href="#">Download for Android</a>
+        </div>
+        <p class="meta"><i></i>MIT licensed · web, iPhone, Android and the command line</p>
+      </div>
+      <div class="device"><img src="img/phone.png" alt="Twinpaste on a phone, showing recent clips from a laptop"></div>
+    </header>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>What it does</h2>
+      <p class="section-lede">Move text, links and files between your own devices, without handing what you copy to someone else's server.</p>
+      <ul class="features">
+        <li><b>Live</b><span>A clip sent from your laptop shows up on your phone about a tenth of a second later, over a WebSocket.</span></li>
+        <li><b>Files</b><span>Photos, PDFs and anything else up to 25 MB, encrypted in 1 MB chunks. Images get a preview.</span></li>
+        <li><b>QR pairing</b><span>Point your phone's camera at the code on your laptop and tap Open vault. A new device can also show a code for a connected one to scan.</span></li>
+        <li><b>One-time</b><span>For passwords and login codes. Hidden until you reveal it, deleted after the first copy or after 10 minutes.</span></li>
+        <li><b>Pin, search</b><span>Pinned clips stay until you delete them. Everything else is deleted after 7 days.</span></li>
+        <li><b>Android</b><span>Send to Twinpaste from the share sheet or the menu for selected text, or from a Quick Settings tile.</span></li>
+        <li><b>Terminal</b><span><code>echo hi | twinpaste send</code> and <code>twinpaste watch --copy</code> put your phone's clips on your computer's clipboard.</span></li>
+        <li><b>Yours</b><span>The first vault claims your server, so nobody else can use your address or your free quota.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="security">
+    <div class="wrap crypto">
+      <div>
+        <h2>The server can't read your clips</h2>
+        <p>Your <strong>vault key</strong> is 24 random characters. Each device turns it into two values. One encrypts every clip and file with AES-256-GCM and never leaves the device. The other identifies your vault to the server, which keeps only its hash.</p>
+        <p>Pairing links carry the key after the <code>#</code> in the address, a part browsers never send to a server. When a new device shows a code instead, the key is sent to it through a one-time key exchange, and both screens show a matching six-digit code to check.</p>
+        <p>The server sees sizes and timestamps, never text, file names or device names. <a data-gh="/blob/main/SECURITY.md" href="#">SECURITY.md</a> covers the design and its limits.</p>
+      </div>
+      <pre aria-label="How the vault key is used">vault key   7K2M-QX9D-4HNB-W8TC-…
+     │
+     │  PBKDF2-SHA256, 210,000 rounds
+     ▼
+ 64 bytes ─┬─ AES-256 key ──► stays on the device
+           │
+           └─ vault secret ─► server keeps its hash
+
+ clip ──AES-256-GCM──► ciphertext ──► server</pre>
+    </div>
+  </section>
+
+  <section id="setup">
+    <div class="wrap">
+      <h2>Set it up in five minutes</h2>
+      <p class="section-lede">You need Node.js 22 or newer and a free Cloudflare account. No credit card, no database to create.</p>
+      <ol class="steps">
+        <li><span>Clone the repository and run the deploy script. It opens a browser window to log in to Cloudflare and prints your address.</span></li>
+        <li><span>Open the address on your computer and press Open vault. Save the vault key in your password manager.</span></li>
+        <li><span>Scan the QR code with your phone. On iPhone, tap Share, then Add to Home Screen.</span></li>
+      </ol>
+      <pre><span class="clone">git clone https://github.com/devdaim6/twinpaste.git</span>
+cd twinpaste
+./deploy.sh</pre>
+      <div class="two">
+        <div>
+          <h3>Android</h3>
+          <p>Install the APK from the latest release, enter your server address once, then scan a code from another device.</p>
+          <a class="button" data-gh="/releases/latest" href="#">Latest release</a>
+        </div>
+        <div>
+          <h3>Command line</h3>
+          <pre>cd cli &amp;&amp; npm link
+twinpaste login "https://your-server/#k=…"
+twinpaste watch --copy</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <footer>
+      <span>Twinpaste is MIT licensed.</span>
+      <a data-gh="" href="#">Source</a>
+      <a data-gh="/blob/main/SECURITY.md" href="#">Security</a>
+      <a data-gh="/blob/main/CONTRIBUTING.md" href="#">Contributing</a>
+      <a data-gh="/issues" href="#">Issues</a>
+    </footer>
+  </div>
+
+  <script>
+    // Point every repository link at this repo. On GitHub Pages the address is
+    // <owner>.github.io/<repo>/, so it can be read from the URL; elsewhere the meta tag is used.
+    (function () {
+      var repo = document.querySelector('meta[name="twinpaste-repo"]').content;
+      var host = location.hostname;
+      var first = location.pathname.split('/')[1];
+      if (/\.github\.io$/.test(host) && first) repo = host.split('.')[0] + '/' + first;
+      var base = 'https://github.com/' + repo;
+      document.querySelectorAll('[data-gh]').forEach(function (a) { a.href = base + a.getAttribute('data-gh'); });
+      var clone = document.querySelector('.clone');
+      if (clone) clone.textContent = 'git clone ' + base + '.git';
+    })();
+  </script>
+</body>
+</html>
