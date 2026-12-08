@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "wrangler dev --port 8787 --var MAX_VAULTS:50",
     "test": "node worker/test/e2e.mjs",
-    "deploy": "./deploy.sh",
+    "deploy": "wrangler deploy",
     "icons": "node tools/make-icons.mjs",
     "android": "cd android && ./gradlew assembleRelease"
   },

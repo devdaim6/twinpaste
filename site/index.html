@@ -81,6 +81,7 @@
     section { padding: 80px 0; border-top: 1px solid var(--line); }
     h2 { font-size: 32px; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 16px; }
     .section-lede { color: var(--text-2); max-width: 40rem; margin: 0 0 48px; }
+    .or { color: var(--muted); font-size: 14px; margin: 32px 0 12px; }
 
     .features { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; margin: 0; padding: 0; list-style: none; }
     .features li { display: grid; grid-template-columns: 112px 1fr; gap: 16px; }
@@ -187,12 +188,16 @@
   <section id="setup">
     <div class="wrap">
       <h2>Set it up in five minutes</h2>
-      <p class="section-lede">You need Node.js 22 or newer and a free Cloudflare account. No credit card, no database to create.</p>
+      <p class="section-lede">You need a free Cloudflare account. No credit card, no terminal, no database to create.</p>
       <ol class="steps">
-        <li><span>Clone the repository and run the deploy script. It opens a browser window to log in to Cloudflare and prints your address.</span></li>
-        <li><span>Open the address on your computer and press Open vault. Save the vault key in your password manager.</span></li>
+        <li><span>Press Deploy to Cloudflare. It copies Twinpaste into your GitHub account and deploys it to your own free plan.</span></li>
+        <li><span>Open the address it gives you on your computer and press Open vault. Save the vault key in your password manager.</span></li>
         <li><span>Scan the QR code with your phone. On iPhone, tap Share, then Add to Home Screen.</span></li>
       </ol>
+      <div class="actions">
+        <a class="button primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/devdaim6/twinpaste">Deploy to Cloudflare</a>
+      </div>
+      <p class="or">Prefer a terminal? With Node.js 22 or newer:</p>
       <pre><span class="clone">git clone https://github.com/devdaim6/twinpaste.git</span>
 cd twinpaste
 ./deploy.sh</pre>
