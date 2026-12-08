@@ -51,26 +51,25 @@
   </script>
   <style>
     /*
-      Calm, Apple-like minimalism: system type (SF Pro on Apple devices), white and light-grey
-      surfaces, near-black primary buttons, and the brand green only for small accents.
-
-      Spacing: every value comes from one 4px scale. Layout uses role tokens
-      (--gutter, --section, --head-gap, --card, --grid-gap); the phone layout only changes
-      those roles, so desktop and mobile keep the same proportions.
-      Radius: controls 8px, cards and windows 12px, the phone frame 36px.
+      Layout system
+      - Mobile first: base styles are the phone layout; 640px adds tablet, 1024px adds desktop.
+      - Two widths only: --max for visuals and grids, --read for text you read top to bottom.
+      - Section intros are centred; content sits in one of the two widths, also centred.
+      - Spacing comes from one 4px scale. Each layout only changes the role tokens below.
+      - Radius: controls 8px, cards and windows 12px, the phone frame 36px.
     */
     :root {
-      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
-      --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px; --s20: 80px; --s28: 112px;
+      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s7: 28px;
+      --s8: 32px; --s10: 40px; --s12: 48px; --s14: 56px; --s16: 64px; --s18: 72px; --s24: 96px; --s28: 112px;
 
-      --gutter: var(--s6);
-      --section: var(--s28);
-      --head-gap: var(--s12);
-      --card: var(--s8);
-      --grid-gap: var(--s4);
-      --hero-top: var(--s20);
-      --hero-bottom: var(--s16);
-      --stage-pad: var(--s16);
+      --max: 1120px;
+      --read: 720px;
+      --gutter: var(--s5);
+      --section: var(--s18);
+      --head-gap: var(--s10);
+      --card: var(--s6);
+      --grid-gap: var(--s3);
+      --nav-h: 56px;
 
       --bg: #ffffff;
       --stage: #f5f5f7;
@@ -83,59 +82,52 @@
       --btn-ink: #ffffff;
       --btn-hover: #3a3a3c;
       --tint: #edf3ef;
+      --nav-bg: rgb(255 255 255 / 80%);
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, Roboto, sans-serif;
       --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
       --ease: cubic-bezier(0.16, 1, 0.3, 1);
       color-scheme: light dark;
     }
-    @media (max-width: 860px) {
-      :root {
-        --gutter: var(--s5);
-        --section: var(--s16);
-        --head-gap: var(--s10);
-        --card: var(--s6);
-        --hero-top: var(--s12);
-        --hero-bottom: var(--s10);
-        --stage-pad: var(--s10);
-      }
+    @media (min-width: 640px) {
+      :root { --gutter: var(--s8); --section: var(--s24); --head-gap: var(--s12); --card: var(--s7); --grid-gap: var(--s4); --nav-h: 64px; }
+    }
+    @media (min-width: 1024px) {
+      :root { --gutter: var(--s10); --section: var(--s28); --head-gap: var(--s14); --card: var(--s8); }
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #101011;
-        --stage: #18181a;
-        --surface: #1c1c1e;
-        --text: #f5f5f7;
-        --text-2: #a1a1a6;
-        --line: rgb(255 255 255 / 11%);
-        --accent: #5fbf98;
-        --btn: #f5f5f7;
-        --btn-ink: #1d1d1f;
-        --btn-hover: #d2d2d7;
-        --tint: #1d2a24;
+        --bg: #101011; --stage: #18181a; --surface: #1c1c1e; --text: #f5f5f7; --text-2: #a1a1a6;
+        --line: rgb(255 255 255 / 11%); --accent: #5fbf98; --btn: #f5f5f7; --btn-ink: #1d1d1f;
+        --btn-hover: #d2d2d7; --tint: #1d2a24; --nav-bg: rgb(16 16 17 / 78%);
       }
     }
 
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
     a { color: inherit; }
     img { display: block; max-width: 100%; height: auto; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 var(--gutter); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-    [id] { scroll-margin-top: var(--s4); }
+    [id] { scroll-margin-top: calc(var(--nav-h) + var(--s4)); }
 
-    /* Navigation */
-    .nav { display: flex; align-items: center; gap: var(--s8); height: var(--s16); }
-    .brand { display: flex; align-items: center; gap: var(--s3); font-weight: 600; font-size: 17px; text-decoration: none; }
+    .container { width: min(100% - 2 * var(--gutter), var(--max)); margin-inline: auto; }
+    .reading { width: min(100% - 2 * var(--gutter), var(--read)); margin-inline: auto; }
+
+    /* Navigation: sticky, translucent */
+    .nav-bar { position: sticky; top: 0; z-index: 10; background: var(--nav-bg); border-bottom: 1px solid var(--line);
+      -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
+    .nav { display: flex; align-items: center; gap: var(--s6); height: var(--nav-h); }
+    .brand { display: flex; align-items: center; gap: var(--s2); font-weight: 600; font-size: 17px; text-decoration: none; }
     .brand img { width: 24px; height: 24px; }
-    .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--s8); font-size: 15px; }
-    .nav-links a { color: var(--text-2); text-decoration: none; transition: color 150ms var(--ease); }
-    .nav-links a:hover { color: var(--text); }
+    .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--s6); font-size: 15px; }
+    .nav-links a:not(.btn) { display: none; color: var(--text-2); text-decoration: none; transition: color 150ms var(--ease); }
+    .nav-links a:not(.btn):hover { color: var(--text); }
+    @media (min-width: 640px) { .nav-links a:not(.btn) { display: inline; } }
 
     /* Buttons */
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
-      min-height: 44px; padding: 0 var(--s5);
+      min-height: 48px; padding: 0 var(--s6);
       border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
       font-size: 16px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer;
       transition: background-color 150ms var(--ease), transform 120ms var(--ease);
@@ -144,157 +136,197 @@
     .btn:active { transform: scale(0.98); }
     .btn.primary { background: var(--btn); color: var(--btn-ink); border-color: transparent; }
     .btn.primary:hover { background: var(--btn-hover); }
-    .btn.small, .nav .btn { min-height: 36px; padding: 0 var(--s4); font-size: 15px; }
-    .nav .btn { color: var(--text); }
+    .btn.small { min-height: 40px; padding: 0 var(--s4); font-size: 15px; }
+    .nav .btn { min-height: 36px; padding: 0 var(--s3); font-size: 15px; }
+    .gh .icon { width: 16px; height: 16px; }
+    .stars { font-variant-numeric: tabular-nums; padding-left: var(--s2); border-left: 1px solid var(--line); color: var(--text-2); }
 
-    /* Hero */
-    .hero { padding: var(--hero-top) var(--gutter) var(--hero-bottom); }
-    h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.05; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 var(--s6); }
-    h1 .line { display: block; text-wrap: balance; }
-    .lede { font-size: clamp(1.1rem, 2vw, 1.3rem); line-height: 1.5; color: var(--text-2); max-width: 34rem; margin: 0 0 var(--s8); }
-    .actions { display: flex; gap: var(--s3); flex-wrap: wrap; }
+    /* Shared type */
+    h1 { font-size: clamp(2.25rem, 1.1rem + 5vw, 5rem); line-height: 1.04; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 var(--s5); text-wrap: balance; }
+    h1 .line { display: block; }
+    h2 { font-size: clamp(1.875rem, 1.2rem + 2.6vw, 3rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 600; margin: 0 0 var(--s4); text-wrap: balance; }
+    h3 { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 var(--s2); }
+    .lede { font-size: clamp(1.0625rem, 1rem + 0.5vw, 1.3125rem); line-height: 1.5; color: var(--text-2); margin: 0; text-wrap: pretty; }
+    pre, code { font-family: var(--mono); }
+    code { font-size: 0.92em; }
 
-    /* Product stage: the desktop app in a minimal window, the phone in front of it */
-    .stage { background: var(--stage); overflow: hidden; }
-    .stage-inner { position: relative; padding-top: var(--stage-pad); padding-bottom: var(--stage-pad); }
-    .window {
-      margin: 0; width: 82%; border-radius: 12px; overflow: hidden; background: #fff;
-      border: 1px solid var(--line); box-shadow: 0 32px 64px -24px rgb(0 0 0 / 18%);
-    }
-    .window .chrome { display: flex; gap: var(--s2); padding: var(--s3) var(--s4); background: #fff; border-bottom: 1px solid rgb(0 0 0 / 7%); }
-    .window .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #dcdcdf; }
-    .phone {
-      position: absolute; right: var(--gutter); bottom: var(--s8); width: 27%; margin: 0;
-      border-radius: 36px; border: 8px solid #1d1d1f; overflow: hidden; background: #f7f4ee;
-      box-shadow: 0 32px 64px -16px rgb(0 0 0 / 30%);
-    }
-
-    /* Sections: equal rhythm everywhere. Two plain sections in a row share one gap. */
+    /* Sections */
     .section { padding-block: var(--section); }
     .section:not(.tinted) + .section:not(.tinted) { padding-top: 0; }
     .tinted { background: var(--stage); }
-    h2 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 600; margin: 0 0 var(--s4); max-width: 24ch; text-wrap: balance; }
-    .section-lede { color: var(--text-2); font-size: 19px; max-width: 36rem; margin: 0 0 var(--head-gap); }
-    h3 { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 var(--s2); }
+    .intro { max-width: 640px; margin: 0 auto var(--head-gap); text-align: center; }
 
-    /* Comparison table */
+    /* Hero */
+    .hero { padding-block: var(--s12) var(--s10); text-align: center; }
+    .hero .lede { max-width: 600px; margin: 0 auto var(--s8); }
+    .actions { display: flex; flex-direction: column; gap: var(--s3); max-width: 360px; margin-inline: auto; }
+    @media (min-width: 640px) {
+      .hero { padding-block: var(--s18) var(--s12); }
+      .actions { flex-direction: row; justify-content: center; max-width: none; }
+    }
+    @media (min-width: 1024px) { .hero { padding-block: var(--s24) var(--s14); } }
+
+    /* Product stage: the desktop app in a window, the phone in front of it */
+    .stage { background: var(--stage); overflow: hidden; }
+    .stage-inner { position: relative; padding-top: var(--s10); }
+    .window { display: none; margin: 0; border-radius: 12px; overflow: hidden; background: #fff;
+      border: 1px solid var(--line); box-shadow: 0 32px 64px -24px rgb(0 0 0 / 18%); }
+    .window .chrome { display: flex; gap: var(--s2); padding: var(--s3) var(--s4); background: #fff; border-bottom: 1px solid rgb(0 0 0 / 7%); }
+    .window .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #dcdcdf; }
+    .phone { margin: 0 auto; width: min(280px, 76%); border: 8px solid #1d1d1f; border-bottom: 0; border-radius: 36px 36px 0 0;
+      overflow: hidden; background: #f7f4ee; box-shadow: 0 32px 64px -16px rgb(0 0 0 / 30%); }
+    @media (min-width: 640px) {
+      .stage-inner { padding-block: var(--s12); }
+      .window { display: block; width: 86%; }
+      .phone { position: absolute; right: 0; bottom: var(--s8); width: 28%; border-bottom: 8px solid #1d1d1f; border-radius: 36px; }
+    }
+    @media (min-width: 1024px) {
+      .stage-inner { padding-block: var(--s16); }
+      .window { width: 84%; margin-left: 2%; }
+      .phone { right: 2%; bottom: var(--s10); width: 26%; }
+    }
+
+    /* Comparison: a table on larger screens, label plus two answers side by side on phones */
     .compare { width: 100%; border-collapse: collapse; font-size: 16px; }
-    .compare th, .compare td { text-align: left; vertical-align: top; padding: var(--s5) var(--s4); border-bottom: 1px solid var(--line); }
-    .compare thead th { font-size: 14px; font-weight: 600; color: var(--text-2); padding-top: 0; }
-    .compare thead th:last-child { color: var(--accent); }
-    .compare tbody th { font-weight: 600; width: 26%; }
-    .compare td { color: var(--text-2); width: 37%; }
+    .compare thead { display: none; }
+    .compare tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s4); padding-block: var(--s5); border-bottom: 1px solid var(--line); }
+    .compare tbody tr:first-child { border-top: 1px solid var(--line); }
+    .compare th[scope="row"] { grid-column: 1 / -1; text-align: left; font-weight: 600; margin-bottom: var(--s2); }
+    .compare td { color: var(--text-2); line-height: 1.5; }
+    .compare td::before { content: attr(data-label); display: block; font-size: 13px; font-weight: 500; color: var(--text-2); margin-bottom: var(--s1); }
     .compare td:last-child { color: var(--text); font-weight: 500; }
-    .compare tr > :first-child { padding-left: 0; }
+    .compare td:last-child::before { color: var(--accent); }
+    @media (min-width: 768px) {
+      .compare thead { display: table-header-group; }
+      .compare tr { display: table-row; }
+      .compare th, .compare td { display: table-cell; text-align: left; vertical-align: top; padding: var(--s5) var(--s4); border-bottom: 1px solid var(--line); }
+      .compare td::before { content: none; }
+      .compare thead th { font-size: 14px; font-weight: 600; color: var(--text-2); padding-top: 0; }
+      .compare thead th:last-child { color: var(--accent); }
+      .compare tbody th { width: 26%; margin: 0; }
+      .compare td { width: 37%; }
+      .compare tr > :first-child { padding-left: 0; }
+      .compare tbody tr:first-child { border-top: 0; }
+    }
 
-    /* Feature bento: 6 cells, no empty slots */
-    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--grid-gap); }
+    /* Feature grid: 1 column, then 2, then 3. Six cells, no empty slots at any size. */
+    .bento { display: grid; grid-template-columns: 1fr; gap: var(--grid-gap); }
     .cell { background: var(--stage); border-radius: 12px; padding: var(--card); display: flex; flex-direction: column; overflow: hidden; }
     .cell p { color: var(--text-2); margin: 0; font-size: 16px; line-height: 1.5; }
-    .cell .icon { width: 28px; height: 28px; color: var(--accent); margin-bottom: var(--s5); }
-    .cell.live { grid-column: span 2; }
-    .cell.qr { grid-row: span 2; }
-    .cell.pin { grid-column: span 2; }
-    .shot { margin: var(--s6) calc(-1 * var(--card)) calc(-1 * var(--card)); border-top: 1px solid var(--line); background: #fff; }
-    .shot img { width: 100%; height: 224px; object-fit: cover; }
-    .cell.live .shot img { object-position: 50% 42%; }
-    .cell.once .shot img { height: 168px; object-position: 50% 100%; }
-    .qr-code { margin-top: auto; padding-top: var(--s8); }
-    .qr-code svg { display: block; width: 100%; max-width: 224px; color: #1d1d1f; background: #fff; border-radius: 12px; padding: var(--s4); }
+    .cell .icon { width: 28px; height: 28px; color: var(--accent); margin-bottom: var(--s5); flex: none; }
+    .shot { margin: var(--s6) calc(-1 * var(--card)) calc(-1 * var(--card)); margin-top: auto; padding-top: var(--s6); }
+    .shot img { width: 100%; object-fit: cover; border-top: 1px solid var(--line); background: #fff; }
+    .live .shot img { aspect-ratio: 1200 / 440; object-position: 50% 58%; }
+    .once .shot img { aspect-ratio: 780 / 300; object-position: 50% 100%; }
+    .qr-code { margin-top: auto; padding-top: var(--s6); }
+    .qr-code svg { display: block; width: 100%; max-width: 200px; color: #1d1d1f; background: #fff; border-radius: 12px; padding: var(--s4); }
     .qr-code p { margin-top: var(--s3); font-size: 14px; }
+    @media (min-width: 640px) {
+      .bento { grid-template-columns: repeat(2, 1fr); }
+      .live, .pin { grid-column: span 2; }
+    }
+    @media (min-width: 1024px) {
+      .bento { grid-template-columns: repeat(3, 1fr); }
+      .qr { grid-column: 3; grid-row: 1 / span 2; }
+      .live { grid-column: 1 / span 2; }
+      .pin { grid-column: 2 / span 2; }
+    }
 
-    /* Security: text and the real key diagram */
-    .split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s16); align-items: center; }
-    .split p { color: var(--text-2); margin: 0 0 var(--s4); }
-    .split p strong { color: var(--text); font-weight: 600; }
-    pre, code { font-family: var(--mono); }
-    code { font-size: 0.92em; }
-    pre { margin: 0; padding: var(--card); border-radius: 12px; background: var(--stage); font-size: 13.5px; line-height: 1.75; overflow-x: auto; }
+    /* Security: points and the key diagram */
+    .split { display: grid; gap: var(--s8); align-items: center; }
+    .points { display: grid; gap: var(--s6); }
+    .points p { color: var(--text-2); margin: 0; }
+    .points h3 { margin-bottom: var(--s1); }
+    pre.diagram { margin: 0; padding: var(--card); border-radius: 12px; background: var(--stage); font-size: 12px; line-height: 1.8; overflow-x: auto; }
+    .more { margin-top: var(--s8); text-align: center; }
+    @media (min-width: 640px) { pre.diagram { font-size: 14px; } }
+    @media (min-width: 1024px) { .split { grid-template-columns: 1fr 1fr; gap: var(--s16); } }
 
     /* Setup */
-    .steps { list-style: none; counter-reset: step; margin: 0 0 var(--s10); padding: 0; display: grid; gap: var(--s5); max-width: 40rem; }
+    .steps { list-style: none; counter-reset: step; margin: 0 0 var(--s10); padding: 0; display: grid; gap: var(--s6); }
     .steps li { counter-increment: step; display: grid; grid-template-columns: var(--s10) 1fr; gap: var(--s2); color: var(--text-2); }
     .steps li::before {
       content: counter(step); display: grid; place-items: center; width: 28px; height: 28px;
       border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; font: 13px var(--mono); color: var(--text);
     }
-    .or { color: var(--text-2); font-size: 15px; margin: var(--s12) 0 var(--s3); }
+    .steps strong { display: block; color: var(--text); font-weight: 600; }
+    .cta-row { text-align: center; }
+    .terminal { margin-top: var(--s12); }
+    .terminal p { color: var(--text-2); font-size: 15px; margin: 0 0 var(--s3); text-align: center; }
+    .terminal pre { margin: 0; padding: var(--s4) var(--s5); border-radius: 12px; background: var(--stage); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+    @media (min-width: 640px) { .terminal pre { padding: var(--s5) var(--s6); font-size: 14px; white-space: pre; } }
+    @media (min-width: 768px) {
+      .steps { grid-template-columns: repeat(3, 1fr); gap: var(--s8); }
+      .steps li { grid-template-columns: 1fr; gap: var(--s3); }
+    }
 
-    /* Downloads: live list from the GitHub releases API */
+    /* Downloads */
     .releases { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: 12px; border: 1px solid var(--line); }
-    .release { display: grid; grid-template-columns: 1fr auto; gap: var(--s4); align-items: center; padding: var(--s5) var(--s6); }
+    .release { display: grid; gap: var(--s4); padding: var(--s5); }
     .release + .release { border-top: 1px solid var(--line); }
     .release .ver { font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: var(--s3); }
-    .release .meta { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .release .meta { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; margin-top: var(--s1); }
     .release .meta a { color: var(--text-2); }
+    .release .btn { width: 100%; }
     .tag { font-size: 12px; line-height: 16px; font-weight: 500; padding: var(--s1) var(--s3); border-radius: 999px; background: var(--tint); color: var(--accent); }
     .skeleton { height: 16px; border-radius: 4px; background: var(--stage); }
-    .skeleton.w1 { width: 120px; margin-bottom: var(--s2); } .skeleton.w2 { width: 220px; height: 12px; }
-    .release-note { color: var(--text-2); font-size: 15px; padding: var(--s6); margin: 0; }
-    .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: var(--grid-gap); margin-top: var(--grid-gap); }
+    .skeleton.w1 { width: 120px; margin-bottom: var(--s2); } .skeleton.w2 { width: 220px; max-width: 100%; height: 12px; }
+    .release-note { color: var(--text-2); font-size: 15px; padding: var(--s6); margin: 0; text-align: center; }
+    .platforms { display: grid; gap: var(--grid-gap); margin-top: var(--grid-gap); }
     .platform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--card); }
     .platform p { color: var(--text-2); margin: 0 0 var(--s4); font-size: 16px; }
-    .platform pre { padding: var(--s4); background: var(--stage); }
+    .platform pre { margin: 0; padding: var(--s3) var(--s4); border-radius: 8px; background: var(--stage); font-size: 13px; line-height: 1.7; overflow-x: auto; }
+    @media (min-width: 640px) {
+      .release { grid-template-columns: 1fr auto; align-items: center; padding: var(--s5) var(--s6); }
+      .release .btn { width: auto; }
+      .platforms { grid-template-columns: 1fr 1fr; }
+    }
 
-    /* FAQ: plain disclosure rows, no boxes */
-    .faq { max-width: 46rem; border-top: 1px solid var(--line); }
+    /* FAQ */
+    .faq { border-top: 1px solid var(--line); }
     .faq details { border-bottom: 1px solid var(--line); }
     .faq summary {
       list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: var(--s6);
-      min-height: var(--s16); padding-block: var(--s3); font-size: 18px; font-weight: 500;
+      min-height: var(--s16); padding-block: var(--s3); font-size: 17px; font-weight: 500;
     }
     .faq summary::-webkit-details-marker { display: none; }
-    .faq summary::after { content: "+"; font: 400 24px/1 var(--sans); color: var(--text-2); transition: transform 200ms var(--ease); }
+    .faq summary::after { content: "+"; flex: none; font: 400 24px/1 var(--sans); color: var(--text-2); transition: transform 200ms var(--ease); }
     .faq details[open] summary::after { transform: rotate(45deg); }
-    .faq details p { color: var(--text-2); margin: 0 0 var(--s6); max-width: 40rem; }
+    .faq details p { color: var(--text-2); margin: 0 0 var(--s6); }
+    @media (min-width: 640px) { .faq summary { font-size: 18px; } }
 
-    .gh .icon { width: 16px; height: 16px; }
-    .stars { font-variant-numeric: tabular-nums; padding-left: var(--s2); border-left: 1px solid var(--line); color: var(--text-2); }
-
-    footer { display: flex; gap: var(--s6); flex-wrap: wrap; padding: var(--s8) var(--gutter) var(--s12); border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; }
-    footer a { color: var(--text-2); }
+    /* Footer */
+    .site-footer { border-top: 1px solid var(--line); }
+    .footer { display: flex; flex-direction: column; align-items: center; gap: var(--s4); padding-block: var(--s8) var(--s12); color: var(--text-2); font-size: 14px; text-align: center; }
+    .footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s6); }
+    .footer a { color: var(--text-2); text-decoration: none; }
+    .footer a:hover { color: var(--text); }
+    @media (min-width: 640px) { .footer { flex-direction: row; justify-content: space-between; } }
 
     /* Content fades in as it enters the viewport; only when JS runs and motion is welcome */
     @media (prefers-reduced-motion: no-preference) {
       .js .reveal { opacity: 0; transform: translateY(12px); transition: opacity 600ms var(--ease), transform 600ms var(--ease); }
       .js .reveal.in { opacity: 1; transform: none; }
     }
-
-    /* Phone layout: same roles, smaller values (set in :root above), single column */
-    @media (max-width: 860px) {
-      .nav-links a:not(.btn) { display: none; }
-      .window { display: none; }
-      .stage-inner { padding-bottom: 0; }
-      .phone { position: static; width: min(280px, 80%); margin: 0 auto; border-bottom: 0; border-radius: 36px 36px 0 0; }
-      .bento, .split, .platforms { grid-template-columns: 1fr; }
-      .split { gap: var(--s10); }
-      .cell.live, .cell.pin { grid-column: auto; }
-      .cell.qr { grid-row: auto; }
-      .release { grid-template-columns: 1fr; padding: var(--s5); }
-      pre { font-size: 12px; }
-      .compare thead { display: none; }
-      .compare tr { display: block; padding: var(--s4) 0; border-bottom: 1px solid var(--line); }
-      .compare th, .compare td { display: block; width: auto; border: 0; padding: var(--s1) 0; }
-      .compare td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--text-2); font-weight: 400; margin-top: var(--s2); }
-      .compare td:last-child::before { color: var(--accent); }
-    }
     @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
-  <header class="wrap nav">
-    <a class="brand" href="#"><img src="img/icon.svg" width="24" height="24" alt="">Twinpaste</a>
-    <nav class="nav-links" aria-label="Main">
-      <a href="#features">Features</a>
-      <a href="#security">Security</a>
-      <a href="#download">Download</a>
-      <a href="#faq">FAQ</a>
-      <a class="btn gh" data-gh="" href="https://github.com/devdaim6/twinpaste"><svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z"/></svg>GitHub<span class="stars" id="stars" hidden></span></a>
-    </nav>
+  <header class="nav-bar">
+    <div class="container nav">
+      <a class="brand" href="#"><img src="img/icon.svg" width="24" height="24" alt="">Twinpaste</a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#security">Security</a>
+        <a href="#download">Download</a>
+        <a href="#faq">FAQ</a>
+        <a class="btn gh" data-gh="" href="https://github.com/devdaim6/twinpaste"><svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z"/></svg>GitHub<span class="stars" id="stars" hidden></span></a>
+      </nav>
+    </div>
   </header>
 
   <main>
-    <section class="wrap hero">
+    <section class="container hero">
       <h1><span class="line">Copy on one device.</span> <span class="line">Paste on all the others.</span></h1>
       <p class="lede">An open-source clipboard you host yourself. Everything is encrypted on your device, so the server only sees ciphertext.</p>
       <div class="actions">
@@ -304,7 +336,7 @@
     </section>
 
     <div class="stage">
-      <div class="wrap stage-inner">
+      <div class="container stage-inner">
         <figure class="window">
           <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
           <img src="img/desktop.png" width="1200" height="860" fetchpriority="high" alt="Twinpaste in a desktop browser, showing clips from a MacBook, a Pixel and an iPhone">
@@ -315,98 +347,135 @@
       </div>
     </div>
 
-    <section id="different" class="wrap section">
-      <h2 class="reveal">How it's different.</h2>
-      <p class="section-lede reveal">Most clipboard sync services keep your clips on their own servers. Twinpaste runs on yours, and even that server can't read what you copy.</p>
-      <table class="compare reveal">
-        <thead>
-          <tr><td></td><th scope="col">A typical hosted service</th><th scope="col">Twinpaste</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Where clips are stored</th><td data-label="A typical hosted service">The company's servers</td><td data-label="Twinpaste">Your own free Cloudflare account</td></tr>
-          <tr><th scope="row">Who can read them</th><td data-label="A typical hosted service">Whoever runs the servers, unless the service encrypts end to end</td><td data-label="Twinpaste">Only your devices. The server stores ciphertext</td></tr>
-          <tr><th scope="row">Can you check the code</th><td data-label="A typical hosted service">Usually not</td><td data-label="Twinpaste">Yes, it's open source under the MIT license</td></tr>
-          <tr><th scope="row">Account and price</th><td data-label="A typical hosted service">An account, sometimes a subscription</td><td data-label="Twinpaste">No account with us, and the free plan is enough</td></tr>
-        </tbody>
-      </table>
+    <section id="different" class="section">
+      <div class="container">
+        <div class="intro reveal">
+          <h2>How it's different.</h2>
+          <p class="lede">Most clipboard sync services keep your clips on their own servers. Twinpaste runs on yours, and even that server can't read what you copy.</p>
+        </div>
+        <table class="compare reveal">
+          <thead>
+            <tr><td></td><th scope="col">A typical hosted service</th><th scope="col">Twinpaste</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Where clips are stored</th><td data-label="Typical service">The company's servers</td><td data-label="Twinpaste">Your own free Cloudflare account</td></tr>
+            <tr><th scope="row">Who can read them</th><td data-label="Typical service">Whoever runs the servers, unless the service encrypts end to end</td><td data-label="Twinpaste">Only your devices. The server stores ciphertext</td></tr>
+            <tr><th scope="row">Can you check the code</th><td data-label="Typical service">Usually not</td><td data-label="Twinpaste">Yes, it's open source under the MIT license</td></tr>
+            <tr><th scope="row">Account and price</th><td data-label="Typical service">An account, sometimes a subscription</td><td data-label="Twinpaste">No account with us, and the free plan is enough</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
-    <section id="features" class="wrap section">
-      <h2 class="reveal">Your clipboard, on every device you own.</h2>
-      <p class="section-lede reveal">Works in any browser, installs like an app on iPhone and computers, and has an Android app and a command-line tool.</p>
-      <div class="bento">
-        <article class="cell live reveal">
-          <h3>Live sync</h3>
-          <p>A clip you send shows up on your other devices about a tenth of a second later.</p>
-          <div class="shot"><img src="img/desktop.png" width="1200" height="860" alt="" loading="lazy"></div>
-        </article>
-        <article class="cell qr reveal">
-          <h3>Pair with a QR code</h3>
-          <p>Point your phone's camera at the code on your computer and tap Open vault. No account to create.</p>
-          <div class="qr-code"><svg viewBox="-2 -2 33 33" shape-rendering="crispEdges" role="img" aria-label="QR code that opens this page"><path fill="currentColor" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM13 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM19 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM10 3h1v1h-1zM15 3h1v1h-1zM16 3h1v1h-1zM17 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM16 4h1v1h-1zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM18 5h1v1h-1zM19 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM16 7h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM15 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h1v1h-1zM28 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM7 9h1v1h-1zM10 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM16 9h1v1h-1zM17 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM28 9h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM17 10h1v1h-1zM20 10h1v1h-1zM23 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM28 11h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM20 12h1v1h-1zM25 12h1v1h-1zM26 12h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM19 13h1v1h-1zM22 13h1v1h-1zM26 13h1v1h-1zM27 13h1v1h-1zM28 13h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM11 14h1v1h-1zM14 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM24 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM23 15h1v1h-1zM24 15h1v1h-1zM27 15h1v1h-1zM0 16h1v1h-1zM1 16h1v1h-1zM3 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM19 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM24 16h1v1h-1zM25 16h1v1h-1zM27 16h1v1h-1zM2 17h1v1h-1zM3 17h1v1h-1zM5 17h1v1h-1zM7 17h1v1h-1zM10 17h1v1h-1zM13 17h1v1h-1zM15 17h1v1h-1zM17 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM25 17h1v1h-1zM26 17h1v1h-1zM27 17h1v1h-1zM0 18h1v1h-1zM2 18h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM20 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM4 19h1v1h-1zM5 19h1v1h-1zM11 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM19 19h1v1h-1zM21 19h1v1h-1zM26 19h1v1h-1zM1 20h1v1h-1zM3 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM9 20h1v1h-1zM10 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM25 20h1v1h-1zM26 20h1v1h-1zM8 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM8 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM13 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM12 23h1v1h-1zM16 23h1v1h-1zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM27 23h1v1h-1zM28 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM11 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM26 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM8 25h1v1h-1zM9 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM14 25h1v1h-1zM15 25h1v1h-1zM16 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM12 26h1v1h-1zM18 26h1v1h-1zM20 26h1v1h-1zM21 26h1v1h-1zM23 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM15 27h1v1h-1zM18 27h1v1h-1zM20 27h1v1h-1zM24 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM12 28h1v1h-1zM15 28h1v1h-1zM18 28h1v1h-1zM20 28h1v1h-1zM22 28h1v1h-1zM27 28h1v1h-1z"/></svg><p>This one opens this page on your phone.</p></div>
-        </article>
-        <article class="cell reveal">
-          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-42.34-77.66a8,8,0,0,1-11.32,11.32L136,139.31V184a8,8,0,0,1-16,0V139.31l-10.34,10.35a8,8,0,0,1-11.32-11.32l24-24a8,8,0,0,1,11.32,0Z"/></svg>
-          <h3>Files up to 25 MB</h3>
-          <p>Photos, PDFs and anything else, encrypted in 1 MB chunks. Images get a preview.</p>
-        </article>
-        <article class="cell once reveal">
-          <h3>One-time clips</h3>
-          <p>For passwords and login codes. Hidden until revealed, deleted after the first copy.</p>
-          <div class="shot"><img src="img/phone.png" width="780" height="1520" alt="" loading="lazy"></div>
-        </article>
-        <article class="cell reveal">
-          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M176,148a12,12,0,1,1-12-12A12,12,0,0,1,176,148ZM92,136a12,12,0,1,0,12,12A12,12,0,0,0,92,136Zm148,24v24a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V161.13A113.38,113.38,0,0,1,51.4,78.72L26.34,53.66A8,8,0,0,1,37.66,42.34L63.82,68.5a111.43,111.43,0,0,1,128.55-.19l26-26a8,8,0,0,1,11.32,11.32L204.82,78.5c.75.71,1.5,1.43,2.24,2.17A111.25,111.25,0,0,1,240,160Zm-16,0a96,96,0,0,0-96-96h-.34C74.91,64.18,32,107.75,32,161.13V184H224Z"/></svg>
-          <h3>Made for Android too</h3>
-          <p>Send from the share sheet, the menu for selected text, or a Quick Settings tile.</p>
-        </article>
-        <article class="cell pin reveal">
-          <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37ZM224,92.69h0l-57.27,57.46a8,8,0,0,0-1.49,9.22c9.46,18.93-1.8,38.59-9.34,48.62L48,100.08c12.08-9.74,23.64-12.31,32.48-12.31A40.13,40.13,0,0,1,96.81,91a8,8,0,0,0,9.25-1.51L163.32,32,224,92.68Z"/></svg>
-          <h3>Pin and search</h3>
-          <p>Pinned clips stay until you delete them. Everything else is deleted after 7 days, and search finds any clip by its text, file name or device.</p>
-        </article>
+    <section id="features" class="section">
+      <div class="container">
+        <div class="intro reveal">
+          <h2>Your clipboard, on every device you own.</h2>
+          <p class="lede">Works in any browser, installs like an app on iPhone and computers, and has an Android app and a command-line tool.</p>
+        </div>
+        <div class="bento">
+          <article class="cell live reveal">
+            <h3>Live sync</h3>
+            <p>A clip you send shows up on your other devices about a tenth of a second later.</p>
+            <div class="shot"><img src="img/desktop.png" width="1200" height="860" alt="" loading="lazy"></div>
+          </article>
+          <article class="cell qr reveal">
+            <h3>Pair with a QR code</h3>
+            <p>Point your phone's camera at the code on your computer and tap Open vault. No account to create.</p>
+            <div class="qr-code"><svg viewBox="-2 -2 33 33" shape-rendering="crispEdges" role="img" aria-label="QR code that opens this page"><path fill="currentColor" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM13 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM25 0h1v1h-1zM26 0h1v1h-1zM27 0h1v1h-1zM28 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM19 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM25 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM10 3h1v1h-1zM15 3h1v1h-1zM16 3h1v1h-1zM17 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM16 4h1v1h-1zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM17 5h1v1h-1zM18 5h1v1h-1zM19 5h1v1h-1zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM25 6h1v1h-1zM26 6h1v1h-1zM27 6h1v1h-1zM28 6h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM16 7h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM15 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h1v1h-1zM28 8h1v1h-1zM1 9h1v1h-1zM2 9h1v1h-1zM7 9h1v1h-1zM10 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM16 9h1v1h-1zM17 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM28 9h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM11 10h1v1h-1zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM17 10h1v1h-1zM20 10h1v1h-1zM23 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM28 11h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM20 12h1v1h-1zM25 12h1v1h-1zM26 12h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM19 13h1v1h-1zM22 13h1v1h-1zM26 13h1v1h-1zM27 13h1v1h-1zM28 13h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM11 14h1v1h-1zM14 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM24 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM23 15h1v1h-1zM24 15h1v1h-1zM27 15h1v1h-1zM0 16h1v1h-1zM1 16h1v1h-1zM3 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM19 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM24 16h1v1h-1zM25 16h1v1h-1zM27 16h1v1h-1zM2 17h1v1h-1zM3 17h1v1h-1zM5 17h1v1h-1zM7 17h1v1h-1zM10 17h1v1h-1zM13 17h1v1h-1zM15 17h1v1h-1zM17 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM25 17h1v1h-1zM26 17h1v1h-1zM27 17h1v1h-1zM0 18h1v1h-1zM2 18h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM20 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM4 19h1v1h-1zM5 19h1v1h-1zM11 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM19 19h1v1h-1zM21 19h1v1h-1zM26 19h1v1h-1zM1 20h1v1h-1zM3 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM9 20h1v1h-1zM10 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM25 20h1v1h-1zM26 20h1v1h-1zM8 21h1v1h-1zM11 21h1v1h-1zM12 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM27 21h1v1h-1zM28 21h1v1h-1zM0 22h1v1h-1zM1 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM5 22h1v1h-1zM6 22h1v1h-1zM8 22h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM13 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM22 22h1v1h-1zM24 22h1v1h-1zM25 22h1v1h-1zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM12 23h1v1h-1zM16 23h1v1h-1zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM25 23h1v1h-1zM27 23h1v1h-1zM28 23h1v1h-1zM0 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM11 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1zM26 24h1v1h-1zM0 25h1v1h-1zM2 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM6 25h1v1h-1zM8 25h1v1h-1zM9 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM14 25h1v1h-1zM15 25h1v1h-1zM16 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM12 26h1v1h-1zM18 26h1v1h-1zM20 26h1v1h-1zM21 26h1v1h-1zM23 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM11 27h1v1h-1zM12 27h1v1h-1zM14 27h1v1h-1zM15 27h1v1h-1zM18 27h1v1h-1zM20 27h1v1h-1zM24 27h1v1h-1zM25 27h1v1h-1zM27 27h1v1h-1zM0 28h1v1h-1zM1 28h1v1h-1zM2 28h1v1h-1zM3 28h1v1h-1zM4 28h1v1h-1zM5 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM9 28h1v1h-1zM12 28h1v1h-1zM15 28h1v1h-1zM18 28h1v1h-1zM20 28h1v1h-1zM22 28h1v1h-1zM27 28h1v1h-1z"/></svg><p>This one opens this page on your phone.</p></div>
+          </article>
+          <article class="cell reveal">
+            <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-42.34-77.66a8,8,0,0,1-11.32,11.32L136,139.31V184a8,8,0,0,1-16,0V139.31l-10.34,10.35a8,8,0,0,1-11.32-11.32l24-24a8,8,0,0,1,11.32,0Z"/></svg>
+            <h3>Files up to 25 MB</h3>
+            <p>Photos, PDFs and anything else, encrypted in 1 MB chunks. Images get a preview.</p>
+          </article>
+          <article class="cell once reveal">
+            <h3>One-time clips</h3>
+            <p>For passwords and login codes. Hidden until revealed, deleted after the first copy.</p>
+            <div class="shot"><img src="img/phone.png" width="780" height="1520" alt="" loading="lazy"></div>
+          </article>
+          <article class="cell reveal">
+            <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M176,148a12,12,0,1,1-12-12A12,12,0,0,1,176,148ZM92,136a12,12,0,1,0,12,12A12,12,0,0,0,92,136Zm148,24v24a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V161.13A113.38,113.38,0,0,1,51.4,78.72L26.34,53.66A8,8,0,0,1,37.66,42.34L63.82,68.5a111.43,111.43,0,0,1,128.55-.19l26-26a8,8,0,0,1,11.32,11.32L204.82,78.5c.75.71,1.5,1.43,2.24,2.17A111.25,111.25,0,0,1,240,160Zm-16,0a96,96,0,0,0-96-96h-.34C74.91,64.18,32,107.75,32,161.13V184H224Z"/></svg>
+            <h3>Made for Android too</h3>
+            <p>Send from the share sheet, the menu for selected text, or a Quick Settings tile.</p>
+          </article>
+          <article class="cell pin reveal">
+            <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37ZM224,92.69h0l-57.27,57.46a8,8,0,0,0-1.49,9.22c9.46,18.93-1.8,38.59-9.34,48.62L48,100.08c12.08-9.74,23.64-12.31,32.48-12.31A40.13,40.13,0,0,1,96.81,91a8,8,0,0,0,9.25-1.51L163.32,32,224,92.68Z"/></svg>
+            <h3>Pin and search</h3>
+            <p>Pinned clips stay until you delete them. Everything else is deleted after 7 days, and search finds any clip by its text, file name or device.</p>
+          </article>
+        </div>
       </div>
     </section>
 
     <section id="security" class="section">
-      <div class="wrap split">
-        <div class="reveal">
+      <div class="container">
+        <div class="intro reveal">
           <h2>The server can't read your clips.</h2>
-          <p>Your <strong>vault key</strong> is 24 random characters. Each device turns it into two values. One encrypts every clip and file with AES-256-GCM and never leaves the device. The other identifies your vault to the server, which keeps only its hash.</p>
-          <p>Pairing links carry the key after the <code>#</code> in the address, a part browsers never send to a server. The server sees sizes and timestamps, never text, file names or device names.</p>
-          <p><a data-gh="/blob/main/SECURITY.md" href="https://github.com/devdaim6/twinpaste/blob/main/SECURITY.md">Read the security design</a></p>
+          <p class="lede">Encryption happens on your devices, with a key the server never sees.</p>
         </div>
-        <pre class="reveal" aria-label="How the vault key is used">vault key   7K2M-QX9D-4HNB-W8TC-…
-     │
-     │  PBKDF2-SHA256, 210,000 rounds
-     ▼
- 64 bytes ─┬─ AES-256 key ──► stays on the device
-           │
-           └─ vault secret ─► server keeps its hash
+        <div class="split">
+          <div class="points reveal">
+            <div>
+              <h3>One key, two values</h3>
+              <p>Your vault key is 24 random characters. Each device turns it into an AES-256-GCM key, which never leaves the device, and a vault secret, which the server only keeps a hash of.</p>
+            </div>
+            <div>
+              <h3>Pairing stays private</h3>
+              <p>Pairing links carry the key after the <code>#</code> in the address, a part browsers never send to a server.</p>
+            </div>
+            <div>
+              <h3>Nothing readable is stored</h3>
+              <p>The server sees sizes and timestamps, never text, file names or device names.</p>
+            </div>
+          </div>
+          <pre class="diagram reveal" aria-label="How the vault key is used">vault key  7K2M-QX9D-…
+  │  PBKDF2, 210,000 rounds
+  ▼
+64 bytes
+  ├─ AES-256-GCM key
+  │    stays on your device
+  │
+  └─ vault secret
+       server keeps only a hash
 
- clip ──AES-256-GCM──► ciphertext ──► server</pre>
+clip ─► ciphertext ─► server</pre>
+        </div>
+        <p class="more reveal"><a data-gh="/blob/main/SECURITY.md" href="https://github.com/devdaim6/twinpaste/blob/main/SECURITY.md">Read the full security design</a></p>
       </div>
     </section>
 
-    <section id="setup" class="wrap section">
-      <h2 class="reveal">Running in five minutes.</h2>
-      <p class="section-lede reveal">You need a free Cloudflare account. No credit card, no terminal, no database to create.</p>
-      <ol class="steps reveal">
-        <li><span>Press Deploy your own. Cloudflare copies Twinpaste into your GitHub account and deploys it to your own free plan.</span></li>
-        <li><span>Open the address it gives you on your computer and press Open vault. Save the vault key in your password manager.</span></li>
-        <li><span>Scan the QR code with your phone. On iPhone, tap Share, then Add to Home Screen.</span></li>
-      </ol>
-      <a class="btn primary reveal" href="https://deploy.workers.cloudflare.com/?url=https://github.com/devdaim6/twinpaste">Deploy your own</a>
-      <p class="or">Prefer a terminal? With Node.js 22 or newer:</p>
-      <pre><span class="clone">git clone https://github.com/devdaim6/twinpaste.git</span>
+    <section id="setup" class="section">
+      <div class="container">
+        <div class="intro reveal">
+          <h2>Running in five minutes.</h2>
+          <p class="lede">You need a free Cloudflare account. No credit card, no terminal, no database to create.</p>
+        </div>
+        <ol class="steps reveal">
+          <li><span><strong>Deploy</strong>Press Deploy your own. Cloudflare copies Twinpaste into your GitHub account and deploys it to your free plan.</span></li>
+          <li><span><strong>Open your vault</strong>Open the address it gives you and press Open vault. Save the vault key in your password manager.</span></li>
+          <li><span><strong>Add your phone</strong>Scan the QR code with your phone. On iPhone, tap Share, then Add to Home Screen.</span></li>
+        </ol>
+        <div class="cta-row reveal">
+          <a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/devdaim6/twinpaste">Deploy your own</a>
+        </div>
+        <div class="reading terminal">
+          <p>Prefer a terminal? With Node.js 22 or newer:</p>
+          <pre><span class="clone">git clone https://github.com/devdaim6/twinpaste.git</span>
 cd twinpaste
 ./deploy.sh</pre>
+        </div>
+      </div>
     </section>
 
     <section id="download" class="section tinted">
-      <div class="wrap">
-        <h2 class="reveal">Download.</h2>
-        <p class="section-lede reveal">The Android app needs Android 10 or newer. Every release is built from this repository by GitHub Actions.</p>
+      <div class="container">
+        <div class="intro reveal">
+          <h2>Download.</h2>
+          <p class="lede">The Android app needs Android 10 or newer. Every release is built from this repository by GitHub Actions.</p>
+        </div>
+      </div>
+      <div class="reading">
         <ul class="releases reveal" id="releases" aria-live="polite">
           <li class="release" aria-hidden="true"><div><div class="skeleton w1"></div><div class="skeleton w2"></div></div></li>
           <li class="release" aria-hidden="true"><div><div class="skeleton w1"></div><div class="skeleton w2"></div></div></li>
@@ -427,9 +496,14 @@ twinpaste watch --copy</pre>
         </div>
       </div>
     </section>
-    <section id="faq" class="wrap section">
-      <h2 class="reveal">Questions.</h2>
-      <div class="faq reveal">
+
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="intro reveal">
+          <h2>Questions.</h2>
+        </div>
+      </div>
+      <div class="reading faq reveal">
         <details>
           <summary>Is it really free?</summary>
           <p>Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan, which allows 100,000 requests a day. A day of heavy clipboard use is a few thousand.</p>
@@ -462,12 +536,16 @@ twinpaste watch --copy</pre>
     </section>
   </main>
 
-  <footer class="wrap">
-    <span>Twinpaste is MIT licensed.</span>
-    <a data-gh="" href="https://github.com/devdaim6/twinpaste">Source</a>
-    <a data-gh="/blob/main/SECURITY.md" href="https://github.com/devdaim6/twinpaste/blob/main/SECURITY.md">Security</a>
-    <a data-gh="/blob/main/CONTRIBUTING.md" href="https://github.com/devdaim6/twinpaste/blob/main/CONTRIBUTING.md">Contributing</a>
-    <a data-gh="/issues" href="https://github.com/devdaim6/twinpaste/issues">Issues</a>
+  <footer class="site-footer">
+    <div class="container footer">
+      <span>Twinpaste is MIT licensed.</span>
+      <nav aria-label="Project">
+        <a data-gh="" href="https://github.com/devdaim6/twinpaste">Source</a>
+        <a data-gh="/blob/main/SECURITY.md" href="https://github.com/devdaim6/twinpaste/blob/main/SECURITY.md">Security</a>
+        <a data-gh="/blob/main/CONTRIBUTING.md" href="https://github.com/devdaim6/twinpaste/blob/main/CONTRIBUTING.md">Contributing</a>
+        <a data-gh="/issues" href="https://github.com/devdaim6/twinpaste/issues">Issues</a>
+      </nav>
+    </div>
   </footer>
 
   <script>
