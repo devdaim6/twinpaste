@@ -388,6 +388,24 @@
       .pin { grid-column: 1 / -1; }
     }
 
+    /* Security beam: laptop -> server -> phone, a pulse travels along each link */
+    .beam { display: block; width: 100%; max-width: 760px; margin: 0 auto var(--head-gap); overflow: visible; }
+    .beam-track { fill: none; stroke: var(--line); stroke-width: 2; }
+    .beam-pulse { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 22 100; stroke-dashoffset: 22; }
+    .beam-node rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+    .beam-node.server rect { stroke: var(--warm); }
+    .beam-node text { fill: var(--text); font: 600 15px var(--sans); text-anchor: middle; }
+    .beam-node text.sub { fill: var(--text-2); font-weight: 400; font-size: 12.5px; }
+    .beam-node.server text.sub { fill: var(--warm); }
+    @media (prefers-reduced-motion: no-preference) {
+      .beam-pulse { animation: beam 2.8s cubic-bezier(0.45, 0, 0.2, 1) infinite; }
+      .beam-pulse.two { animation-delay: 1.4s; }
+    }
+    @keyframes beam { from { stroke-dashoffset: 22; } to { stroke-dashoffset: -100; } }
+    .beam-tall { max-width: 320px; }
+    .beam-wide { display: none; }
+    @media (min-width: 640px) { .beam-wide { display: block; } .beam-tall { display: none; } }
+
     /* Security: points and the key diagram */
     .split { display: grid; gap: var(--s8); align-items: center; }
     .points { display: grid; gap: var(--s6); }
@@ -581,6 +599,22 @@
           <h2>End-to-end encrypted. The server can't read your clips.</h2>
           <p class="lede">Encryption happens on your devices, with a key the server never sees.</p>
         </div>
+        <svg class="beam beam-wide reveal" viewBox="0 0 800 170" role="img" aria-label="Your laptop encrypts a clip, your server stores only ciphertext, your phone decrypts it">
+          <path class="beam-track" d="M150 85 C 260 20, 290 20, 400 85 M400 85 C 510 150, 540 150, 650 85"/>
+          <path class="beam-pulse" pathLength="100" d="M150 85 C 260 20, 290 20, 400 85"/>
+          <path class="beam-pulse two" pathLength="100" d="M400 85 C 510 150, 540 150, 650 85"/>
+          <g class="beam-node"><rect x="40" y="55" width="140" height="60" rx="16"/><text x="110" y="82">Your laptop</text><text class="sub" x="110" y="101">encrypts</text></g>
+          <g class="beam-node server"><rect x="320" y="55" width="160" height="60" rx="16"/><text x="400" y="82">Your server</text><text class="sub" x="400" y="101">stores ciphertext only</text></g>
+          <g class="beam-node"><rect x="620" y="55" width="140" height="60" rx="16"/><text x="690" y="82">Your phone</text><text class="sub" x="690" y="101">decrypts</text></g>
+        </svg>
+        <svg class="beam beam-tall reveal" viewBox="0 0 320 330" role="img" aria-label="Your laptop encrypts a clip, your server stores only ciphertext, your phone decrypts it">
+          <path class="beam-track" d="M160 70 C 115 90, 115 115, 160 135 M160 195 C 205 215, 205 240, 160 260"/>
+          <path class="beam-pulse" pathLength="100" d="M160 70 C 115 90, 115 115, 160 135"/>
+          <path class="beam-pulse two" pathLength="100" d="M160 195 C 205 215, 205 240, 160 260"/>
+          <g class="beam-node"><rect x="50" y="10" width="220" height="60" rx="16"/><text x="160" y="37">Your laptop</text><text class="sub" x="160" y="56">encrypts</text></g>
+          <g class="beam-node server"><rect x="50" y="135" width="220" height="60" rx="16"/><text x="160" y="162">Your server</text><text class="sub" x="160" y="181">stores ciphertext only</text></g>
+          <g class="beam-node"><rect x="50" y="260" width="220" height="60" rx="16"/><text x="160" y="287">Your phone</text><text class="sub" x="160" y="306">decrypts</text></g>
+        </svg>
         <div class="split">
           <div class="points reveal">
             <div>
