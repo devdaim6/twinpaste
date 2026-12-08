@@ -1,0 +1,26 @@
+name = "clipvault"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# The web app (../web) is served from the same Worker, so one deploy = one URL.
+[assets]
+directory = "../web"
+binding = "ASSETS"
+
+# All storage lives in SQLite-backed Durable Objects (free plan): one per vault,
+# plus a registry. `wrangler deploy` creates them; there is nothing to set up by hand.
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "Vault"
+
+[[durable_objects.bindings]]
+name = "REGISTRY"
+class_name = "Registry"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Vault", "Registry"]
+
+[vars]
+TTL_DAYS = "7"   # unpinned clips are deleted after this many days
+MAX_VAULTS = "1" # the first vault created claims this server; raise it to host more (family, friends)

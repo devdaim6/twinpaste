@@ -1,0 +1,14 @@
+{
+  "name": "clipvault-cli",
+  "version": "1.0.0",
+  "description": "ClipVault from the terminal: send, receive and watch your end-to-end encrypted clips.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "clipvault": "./clipvault.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}

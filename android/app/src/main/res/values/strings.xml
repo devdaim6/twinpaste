@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ClipVault</string>
+    <string name="share_label">Send to ClipVault</string>
+    <string name="process_text_label">ClipVault</string>
+    <string name="tile_label">Send clipboard</string>
+    <string name="shortcut_send">Send clipboard</string>
+    <string name="shortcut_send_long">Send clipboard to ClipVault</string>
+    <string name="shortcut_copy">Copy latest</string>
+    <string name="shortcut_copy_long">Copy the latest clip</string>
+</resources>

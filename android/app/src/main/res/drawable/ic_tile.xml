@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher glyph on a 24dp canvas, for the Quick Settings tile and shortcuts. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108"
+    android:tint="?android:attr/colorControlNormal">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="2.1"
+        android:scaleY="2.1">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M44.7,37.88H63.3A4.34,4.34 0 0 1 67.64,42.22V68.26A4.34,4.34 0 0 1 63.3,72.6H44.7A4.34,4.34 0 0 1 40.36,68.26V42.22A4.34,4.34 0 0 1 44.7,37.88ZM45.32,41.29H62.68A1.55,1.55 0 0 1 64.23,42.84V67.64A1.55,1.55 0 0 1 62.68,69.19H45.32A1.55,1.55 0 0 1 43.77,67.64V42.84A1.55,1.55 0 0 1 45.32,41.29Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M49.97,33.54H58.03A2.79,2.79 0 0 1 60.82,36.33V39.43A2.79,2.79 0 0 1 58.03,42.22H49.97A2.79,2.79 0 0 1 47.18,39.43V36.33A2.79,2.79 0 0 1 49.97,33.54ZM48.73,49.66H59.27A1.55,1.55 0 0 1 60.82,51.21V51.21A1.55,1.55 0 0 1 59.27,52.76H48.73A1.55,1.55 0 0 1 47.18,51.21V51.21A1.55,1.55 0 0 1 48.73,49.66ZM48.73,57.1H54.93A1.55,1.55 0 0 1 56.48,58.65V58.65A1.55,1.55 0 0 1 54.93,60.2H48.73A1.55,1.55 0 0 1 47.18,58.65V58.65A1.55,1.55 0 0 1 48.73,57.1Z" />
+    </group>
+</vector>
