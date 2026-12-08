@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Twinpaste: Open-Source, Self-Hosted Clipboard Sync</title>
-  <meta name="description" content="Sync text, links and files between iPhone, Android, Mac, Windows and Linux. Open source, end-to-end encrypted, self-hosted free on Cloudflare.">
+  <title>Twinpaste: Open-Source Clipboard Sync, Device to Device</title>
+  <meta name="description" content="Copy on one device, paste on the others. Text and files go straight between your iPhone, Android, Mac, Windows and Linux devices, end-to-end encrypted, with nothing stored on a server. Open source, free on Cloudflare.">
   <!-- Used when the page isn't served from <owner>.github.io/<repo> (local preview, custom domain). -->
   <meta name="twinpaste-repo" content="devdaim6/twinpaste">
   <link rel="canonical" href="https://devdaim6.github.io/twinpaste/">
@@ -12,7 +12,7 @@
   <meta property="og:site_name" content="Twinpaste">
   <meta property="og:url" content="https://devdaim6.github.io/twinpaste/">
   <meta property="og:title" content="Twinpaste: Open-Source, Self-Hosted Clipboard Sync">
-  <meta property="og:description" content="Copy on one device, paste on the others. Open source, end-to-end encrypted, self-hosted for free on Cloudflare.">
+  <meta property="og:description" content="Copy on one device, paste on the others. Clips go straight between your devices, end-to-end encrypted, and nothing is stored on a server. Open source, free on Cloudflare.">
   <meta property="og:image" content="https://devdaim6.github.io/twinpaste/img/social.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -44,7 +44,23 @@
       "name": "Do both devices need to be on the same Wi-Fi?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. Clips travel through your own server over the internet, so your phone can be on mobile data. The trade-off is that Twinpaste needs an internet connection; it doesn't work offline or peer to peer."
+        "text": "No. Your devices find each other through your server over the internet, then connect directly, so your phone can be on mobile data. If a network blocks direct connections, an optional relay or server storage gets the clip through."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is anything stored on the server?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not by default. Clips and files go straight from one device to the other, and the server only helps them find each other. If you turn on server storage, it also keeps clips, encrypted, so devices that were offline get them later."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does the other device have to be online?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "For a clip to arrive, a device that has it must be online at the same time as the one receiving it. Each device keeps its own encrypted history and they catch each other up when they meet. Turn on server storage if you want clips to wait for a device that's off."
       }
     },
     {
@@ -60,7 +76,15 @@
       "name": "Can Cloudflare read my clipboard?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. Clips are encrypted on your device with AES-256-GCM before they're sent, so Cloudflare only stores ciphertext, sizes and timestamps."
+        "text": "No. Clips are encrypted on your device with AES-256-GCM, and by default they go straight to your other devices without being stored. Cloudflare sees when your devices connect, not what they send."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is there a file size limit?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not when both devices are online: files go device to device in encrypted chunks, whatever their size. Files kept on the server, if you turn that on, can be up to 25 MB."
       }
     },
     {
@@ -76,7 +100,7 @@
       "name": "Is it really free?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan, which allows 100,000 requests a day. A day of heavy clipboard use is a few thousand."
+        "text": "Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan. The one paid extra is optional: a relay for networks that block direct connections costs about $0.05 per GB that goes through it."
       }
     },
     {
@@ -97,18 +121,10 @@
     },
     {
       "@type": "Question",
-      "name": "How many devices can I connect?",
-      "acceptedAnswer": {
-        "@type": "Answer",
-        "text": "As many as you like. Up to 32 at a time get updates instantly; any more still sync every few seconds."
-      }
-    },
-    {
-      "@type": "Question",
       "name": "How long are clips kept?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Seven days, unless you pin them. A vault keeps its newest 100 clips, and you can change the number of days with TTL_DAYS in wrangler.toml."
+        "text": "Seven days, unless you pin them. Each device keeps its own history; with server storage on, the server keeps clips for the same time, which you can change with TTL_DAYS in wrangler.toml."
       }
     },
     {
@@ -135,7 +151,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Twinpaste",
-  "description": "An open-source, end-to-end encrypted clipboard you host yourself on the free Cloudflare plan. Sync text, links and files between your phone and computers.",
+  "description": "An open-source, end-to-end encrypted clipboard that sends text, links and files straight between your phone and computers, with nothing stored on a server. You host it free on Cloudflare.",
   "url": "https://devdaim6.github.io/twinpaste/",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Android, iOS, iPadOS, macOS, Windows, Linux",
@@ -428,6 +444,8 @@
     .beam-node text { fill: var(--text); font: 600 15px var(--sans); text-anchor: middle; }
     .beam-node text.sub { fill: var(--text-2); font-weight: 400; font-size: 12.5px; }
     .beam-node.server text.sub { fill: var(--warm); }
+    .beam-hint { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 6; }
+    .beam-note { fill: var(--text-2); font: 500 13px var(--sans); text-anchor: middle; }
     @media (prefers-reduced-motion: no-preference) {
       .beam-pulse { animation: beam 2.8s cubic-bezier(0.45, 0, 0.2, 1) infinite; }
       .beam-pulse.two { animation-delay: 1.4s; }
@@ -539,7 +557,7 @@
     <canvas class="wave-grid" aria-hidden="true"></canvas>
     <section class="container hero">
       <h1><span class="line">Copy on one device.</span> <span class="line">Paste on all the others.</span></h1>
-      <p class="lede">Open-source, end-to-end encrypted clipboard sync you host yourself. The server only ever sees ciphertext.</p>
+      <p class="lede">Open-source clipboard sync that goes straight from device to device, end-to-end encrypted. Your server only introduces them, and stores nothing.</p>
       <div class="actions">
         <a class="btn primary" href="#setup">Deploy your own</a>
         <a class="btn" href="#download">Download for Android</a>
@@ -569,14 +587,14 @@
       <div class="container">
         <div class="intro reveal">
           <h2>How Twinpaste compares.</h2>
-          <p class="lede">Clipboard tools differ in where they work and who runs the server. Twinpaste works across networks on servers you own, and needs internet and a free Cloudflare account to do it.</p>
+          <p class="lede">Clipboard tools differ in where they work and who runs the server. Twinpaste reaches your devices across networks like a cloud service, but sends clips straight between them like a local tool. All it needs is a free Cloudflare account.</p>
         </div>
         <table class="compare alts reveal">
           <thead>
             <tr><td></td><th scope="col">Open source</th><th scope="col">Where it works</th><th scope="col">What you need</th></tr>
           </thead>
           <tbody>
-            <tr class="ours"><th scope="row">Twinpaste</th><td data-label="Open source">Yes, MIT</td><td data-label="Where it works">iPhone, Android, Mac, Windows and Linux, across networks</td><td data-label="What you need">A free Cloudflare account</td></tr>
+            <tr class="ours"><th scope="row">Twinpaste</th><td data-label="Open source">Yes, MIT</td><td data-label="Where it works">iPhone, Android, Mac, Windows and Linux, across networks, device to device</td><td data-label="What you need">A free Cloudflare account</td></tr>
             <tr><th scope="row">ClipCascade</th><td data-label="Open source">Yes, GPL-3.0</td><td data-label="Where it works">Android, Mac, Windows and Linux, across networks</td><td data-label="What you need">A server running Docker, or a public community server</td></tr>
             <tr><th scope="row">KDE Connect</th><td data-label="Open source">Yes</td><td data-label="Where it works">Devices on the same network</td><td data-label="What you need">Nothing extra</td></tr>
             <tr><th scope="row">LocalSend</th><td data-label="Open source">Yes</td><td data-label="Where it works">Devices on the same network, for sending files and text</td><td data-label="What you need">Nothing extra</td></tr>
@@ -597,7 +615,7 @@
         <div class="bento">
           <article class="cell live reveal">
             <h3>Live sync</h3>
-            <p>A clip you send shows up on your other devices about a tenth of a second later.</p>
+            <p>A clip goes straight to your other devices and shows up a fraction of a second later. Nothing waits on a server.</p>
             <div class="shot"><img src="img/desktop.png" width="1200" height="860" alt="" loading="lazy"></div>
           </article>
           <article class="cell qr reveal">
@@ -607,8 +625,8 @@
           </article>
           <article class="cell reveal">
             <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-42.34-77.66a8,8,0,0,1-11.32,11.32L136,139.31V184a8,8,0,0,1-16,0V139.31l-10.34,10.35a8,8,0,0,1-11.32-11.32l24-24a8,8,0,0,1,11.32,0Z"/></svg>
-            <h3>Files up to 25 MB</h3>
-            <p>Photos, PDFs and anything else, encrypted in 1 MB chunks. Images get a preview.</p>
+            <h3>Files of any size</h3>
+            <p>Photos, videos, PDFs: sent device to device in encrypted 1 MB chunks, with no size limit. Images get a preview.</p>
           </article>
           <article class="cell once reveal">
             <h3>One-time clips</h3>
@@ -623,7 +641,7 @@
           <article class="cell pin reveal">
             <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37ZM224,92.69h0l-57.27,57.46a8,8,0,0,0-1.49,9.22c9.46,18.93-1.8,38.59-9.34,48.62L48,100.08c12.08-9.74,23.64-12.31,32.48-12.31A40.13,40.13,0,0,1,96.81,91a8,8,0,0,0,9.25-1.51L163.32,32,224,92.68Z"/></svg>
             <h3>Pin and search</h3>
-            <p>Pinned clips stay until you delete them. Everything else is deleted after 7 days, and search finds any clip by its text, file name or device.</p>
+            <p>Each device keeps its own encrypted history, and devices catch each other up when they meet. Pinned clips stay; everything else goes after 7 days.</p>
           </article>
         </div>
       </div>
@@ -632,27 +650,32 @@
     <section id="security" class="section">
       <div class="container">
         <div class="intro reveal">
-          <h2>End-to-end encrypted. The server can't read your clips.</h2>
-          <p class="lede">Encryption happens on your devices, with a key the server never sees.</p>
+          <h2>End-to-end encrypted. Nothing stored on the server.</h2>
+          <p class="lede">Clips are encrypted on your devices and go straight to the others. Your server only helps them find each other.</p>
         </div>
-        <svg class="beam beam-wide reveal" viewBox="0 0 800 170" role="img" aria-label="Your laptop encrypts a clip, your server stores only ciphertext, your phone decrypts it">
-          <path class="beam-track" d="M150 85 C 260 20, 290 20, 400 85 M400 85 C 510 150, 540 150, 650 85"/>
-          <path class="beam-pulse" pathLength="100" d="M150 85 C 260 20, 290 20, 400 85"/>
-          <path class="beam-pulse two" pathLength="100" d="M400 85 C 510 150, 540 150, 650 85"/>
+        <svg class="beam beam-wide reveal" viewBox="0 0 800 220" role="img" aria-label="Your laptop encrypts a clip and sends it straight to your phone, which decrypts it. Your server only introduces them and stores nothing.">
+          <path class="beam-hint" d="M150 115 C 205 185, 250 190, 300 182 M500 182 C 550 190, 595 185, 650 115"/>
+          <path class="beam-track" d="M180 70 C 320 -10, 480 -10, 620 70"/>
+          <path class="beam-pulse" pathLength="100" d="M180 70 C 320 -10, 480 -10, 620 70"/>
+          <text class="beam-note" x="400" y="34">encrypted, device to device</text>
           <g class="beam-node"><rect x="40" y="55" width="140" height="60" rx="16"/><text x="110" y="82">Your laptop</text><text class="sub" x="110" y="101">encrypts</text></g>
-          <g class="beam-node server"><rect x="320" y="55" width="160" height="60" rx="16"/><text x="400" y="82">Your server</text><text class="sub" x="400" y="101">stores ciphertext only</text></g>
+          <g class="beam-node server"><rect x="300" y="152" width="200" height="60" rx="16"/><text x="400" y="179">Your server</text><text class="sub" x="400" y="198">introduces, stores nothing</text></g>
           <g class="beam-node"><rect x="620" y="55" width="140" height="60" rx="16"/><text x="690" y="82">Your phone</text><text class="sub" x="690" y="101">decrypts</text></g>
         </svg>
-        <svg class="beam beam-tall reveal" viewBox="0 0 320 330" role="img" aria-label="Your laptop encrypts a clip, your server stores only ciphertext, your phone decrypts it">
-          <path class="beam-track" d="M160 70 C 115 90, 115 115, 160 135 M160 195 C 205 215, 205 240, 160 260"/>
-          <path class="beam-pulse" pathLength="100" d="M160 70 C 115 90, 115 115, 160 135"/>
-          <path class="beam-pulse two" pathLength="100" d="M160 195 C 205 215, 205 240, 160 260"/>
-          <g class="beam-node"><rect x="50" y="10" width="220" height="60" rx="16"/><text x="160" y="37">Your laptop</text><text class="sub" x="160" y="56">encrypts</text></g>
-          <g class="beam-node server"><rect x="50" y="135" width="220" height="60" rx="16"/><text x="160" y="162">Your server</text><text class="sub" x="160" y="181">stores ciphertext only</text></g>
-          <g class="beam-node"><rect x="50" y="260" width="220" height="60" rx="16"/><text x="160" y="287">Your phone</text><text class="sub" x="160" y="306">decrypts</text></g>
+        <svg class="beam beam-tall reveal" viewBox="0 0 320 340" role="img" aria-label="Your laptop encrypts a clip and sends it straight to your phone, which decrypts it. Your server only introduces them and stores nothing.">
+          <path class="beam-hint" d="M200 70 C 250 95, 262 120, 262 140 M262 200 C 262 220, 250 245, 200 270"/>
+          <path class="beam-track" d="M60 70 C 0 140, 0 200, 60 270"/>
+          <path class="beam-pulse" pathLength="100" d="M60 70 C 0 140, 0 200, 60 270"/>
+          <g class="beam-node"><rect x="40" y="10" width="200" height="60" rx="16"/><text x="140" y="37">Your laptop</text><text class="sub" x="140" y="56">encrypts</text></g>
+          <g class="beam-node server"><rect x="150" y="140" width="164" height="60" rx="16"/><text x="232" y="167">Your server</text><text class="sub" x="232" y="186">stores nothing</text></g>
+          <g class="beam-node"><rect x="40" y="270" width="200" height="60" rx="16"/><text x="140" y="297">Your phone</text><text class="sub" x="140" y="316">decrypts</text></g>
         </svg>
         <div class="split">
           <div class="points reveal">
+            <div>
+              <h3>Straight to your devices</h3>
+              <p>Clips and files travel device to device over encrypted connections. The server passes on the setup messages, sealed with your key, and keeps nothing.</p>
+            </div>
             <div>
               <h3>One key, two values</h3>
               <p>Your vault key is 24 random characters. Each device turns it into an AES-256-GCM key, which never leaves the device, and a vault secret, which the server only keeps a hash of.</p>
@@ -662,8 +685,8 @@
               <p>Pairing links carry the key after the <code>#</code> in the address, a part browsers never send to a server.</p>
             </div>
             <div>
-              <h3>Nothing readable is stored</h3>
-              <p>The server sees sizes and timestamps, never text, file names or device names.</p>
+              <h3>Server storage only if you want it</h3>
+              <p>Turn it on and clips also reach devices that are offline, still encrypted and deleted after 7 days. The server never sees text, file names or device names.</p>
             </div>
           </div>
           <pre class="diagram reveal" aria-label="How the vault key is used">vault key  7K2M-QX9D-…
@@ -676,7 +699,7 @@
   └─ vault secret
        server keeps only a hash
 
-clip ─► ciphertext ─► server</pre>
+clip ─► ciphertext ─► your other devices</pre>
         </div>
         <p class="more reveal"><a data-gh="/blob/main/SECURITY.md" href="https://github.com/devdaim6/twinpaste/blob/main/SECURITY.md">Read the full security design</a></p>
       </div>
@@ -747,7 +770,15 @@ twinpaste watch --copy</pre>
         </details>
         <details>
           <summary>Do both devices need to be on the same Wi-Fi?</summary>
-          <p>No. Clips travel through your own server over the internet, so your phone can be on mobile data. The trade-off is that Twinpaste needs an internet connection; it doesn't work offline or peer to peer.</p>
+          <p>No. Your devices find each other through your server over the internet, then connect directly, so your phone can be on mobile data. If a network blocks direct connections, an optional relay or server storage gets the clip through.</p>
+        </details>
+        <details>
+          <summary>Is anything stored on the server?</summary>
+          <p>Not by default. Clips and files go straight from one device to the other, and the server only helps them find each other. If you turn on server storage, it also keeps clips, encrypted, so devices that were offline get them later.</p>
+        </details>
+        <details>
+          <summary>Does the other device have to be online?</summary>
+          <p>For a clip to arrive, a device that has it must be online at the same time as the one receiving it. Each device keeps its own encrypted history and they catch each other up when they meet. Turn on server storage if you want clips to wait for a device that's off.</p>
         </details>
         <details>
           <summary>Is Twinpaste a Pushbullet alternative?</summary>
@@ -755,7 +786,11 @@ twinpaste watch --copy</pre>
         </details>
         <details>
           <summary>Can Cloudflare read my clipboard?</summary>
-          <p>No. Clips are encrypted on your device with AES-256-GCM before they're sent, so Cloudflare only stores ciphertext, sizes and timestamps.</p>
+          <p>No. Clips are encrypted on your device with AES-256-GCM, and by default they go straight to your other devices without being stored. Cloudflare sees when your devices connect, not what they send.</p>
+        </details>
+        <details>
+          <summary>Is there a file size limit?</summary>
+          <p>Not when both devices are online: files go device to device in encrypted chunks, whatever their size. Files kept on the server, if you turn that on, can be up to 25 MB.</p>
         </details>
         <details>
           <summary>Do I need a Cloudflare account?</summary>
@@ -763,7 +798,7 @@ twinpaste watch --copy</pre>
         </details>
         <details>
           <summary>Is it really free?</summary>
-          <p>Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan, which allows 100,000 requests a day. A day of heavy clipboard use is a few thousand.</p>
+          <p>Yes. Twinpaste is open source under the MIT license and runs on Cloudflare's free plan. The one paid extra is optional: a relay for networks that block direct connections costs about $0.05 per GB that goes through it.</p>
         </details>
         <details>
           <summary>What happens if I lose my vault key?</summary>
@@ -774,12 +809,8 @@ twinpaste watch --copy</pre>
           <p>It's a web app. Open your server's address in Safari, tap Share, then Add to Home Screen, and it opens full screen like any other app. There is no App Store version.</p>
         </details>
         <details>
-          <summary>How many devices can I connect?</summary>
-          <p>As many as you like. Up to 32 at a time get updates instantly; any more still sync every few seconds.</p>
-        </details>
-        <details>
           <summary>How long are clips kept?</summary>
-          <p>Seven days, unless you pin them. A vault keeps its newest 100 clips, and you can change the number of days with <code>TTL_DAYS</code> in <code>wrangler.toml</code>.</p>
+          <p>Seven days, unless you pin them. Each device keeps its own history; with server storage on, the server keeps clips for the same time, which you can change with <code>TTL_DAYS</code> in <code>wrangler.toml</code>.</p>
         </details>
         <details>
           <summary>Can my family use my server?</summary>
