@@ -190,7 +190,7 @@
       --warm: #b5482a;
       --warm-tint: #fdeee8;
       --bezel: #1e2a44;
-      --nav-bg: rgb(255 255 255 / 80%);
+      --nav-bg: rgb(255 255 255 / 90%);
       --band: #16213a;
       --band-text: #c3cbde;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, Roboto, sans-serif;
@@ -224,10 +224,26 @@
     .container { width: min(100% - 2 * var(--gutter), var(--max)); margin-inline: auto; }
     .reading { width: min(100% - 2 * var(--gutter), var(--read)); margin-inline: auto; }
 
-    /* Navigation: sticky, translucent */
-    .nav-bar { position: sticky; top: 0; z-index: 10; background: var(--nav-bg); border-bottom: 1px solid var(--line);
+    /* Navigation: a thin bar across the top with a deeper notch in the middle that holds the links.
+       Notch idea from the MIT-licensed NotchNavbar in Vengeance UI, rebuilt here in plain CSS and SVG. */
+    .nav-bar { --notch-top: 40px; --curve: 32px;
+      position: sticky; top: 0; z-index: 10; display: flex; height: var(--nav-h);
+      margin-bottom: calc(-1 * var(--nav-h)); pointer-events: none; }
+    @media (min-width: 640px) { .nav-bar { --curve: 48px; } }
+    .nav-bar > * { pointer-events: auto; }
+    .notch-fill, .notch-curve, .nav { background: var(--nav-bg);
       -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
-    .nav { display: flex; align-items: center; gap: var(--s6); height: var(--nav-h); }
+    .notch-fill { flex: 1 1 0; min-width: 0; height: var(--notch-top); box-shadow: inset 0 -1px var(--line); }
+    .notch-curve { position: relative; flex: 0 0 var(--curve); height: 100%; margin-inline: -0.5px;
+      -webkit-mask: var(--shape) 0 0 / 100% 100% no-repeat; mask: var(--shape) 0 0 / 100% 100% no-repeat;
+      --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 64' preserveAspectRatio='none'%3E%3Cpath d='M0 0H48V64C24 64 24 40 0 40Z'/%3E%3C/svg%3E"); }
+    .notch-curve.end { transform: scaleX(-1); }
+    .notch-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    .notch-curve path { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .nav { display: flex; align-items: center; gap: var(--s6); flex: 0 1 auto; min-width: 0; height: 100%;
+      padding-inline: var(--s2); box-shadow: inset 0 -1px var(--line); }
+    @media (min-width: 640px) { .nav { gap: var(--s8); padding-inline: var(--s4); } }
+    .hero-band { padding-top: var(--nav-h); }
     .brand { display: flex; align-items: center; gap: var(--s2); font-weight: 600; font-size: 17px; text-decoration: none; }
     .brand img { width: 24px; height: 24px; }
     .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--s6); font-size: 15px; }
@@ -487,7 +503,9 @@
 </head>
 <body>
   <header class="nav-bar">
-    <div class="container nav">
+    <span class="notch-fill" aria-hidden="true"></span>
+    <span class="notch-curve" aria-hidden="true"><svg viewBox="0 0 48 64" preserveAspectRatio="none"><path d="M0 39.5C24 39.5 24 63.5 48 63.5"/></svg></span>
+    <div class="nav">
       <a class="brand" href="#"><img src="img/icon.svg" width="24" height="24" alt="">Twinpaste</a>
       <nav class="nav-links" aria-label="Main">
         <a href="#features">Features</a>
@@ -497,6 +515,8 @@
         <a class="btn gh" data-gh="" href="https://github.com/devdaim6/twinpaste"><svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z"/></svg>GitHub<span class="stars" id="stars" hidden></span></a>
       </nav>
     </div>
+    <span class="notch-curve end" aria-hidden="true"><svg viewBox="0 0 48 64" preserveAspectRatio="none"><path d="M0 39.5C24 39.5 24 63.5 48 63.5"/></svg></span>
+    <span class="notch-fill" aria-hidden="true"></span>
   </header>
 
   <main>
