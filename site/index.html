@@ -4,12 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ClipVault: an encrypted clipboard for all your devices</title>
-  <meta name="description" content="An open-source clipboard you host yourself on Cloudflare's free plan. Text, links and files are encrypted on your device before they leave it.">
+  <meta name="description" content="An open-source clipboard you host yourself on the free Cloudflare plan. Text, links and files are encrypted on your device before they leave it.">
   <!-- Used when the page isn't served from <owner>.github.io/<repo> (local preview, custom domain). -->
   <meta name="clipvault-repo" content="devdaim6/clipvault">
-  <meta property="og:title" content="ClipVault">
-  <meta property="og:description" content="Copy on one device, paste on the others. End-to-end encrypted, self-hosted for free on Cloudflare.">
-  <meta property="og:image" content="img/phone.png">
+  <link rel="canonical" href="https://devdaim6.github.io/clipvault/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ClipVault">
+  <meta property="og:url" content="https://devdaim6.github.io/clipvault/">
+  <meta property="og:title" content="ClipVault: an encrypted clipboard for all your devices">
+  <meta property="og:description" content="Copy on one device, paste on the others. Open source, end-to-end encrypted, self-hosted for free on Cloudflare.">
+  <meta property="og:image" content="https://devdaim6.github.io/clipvault/img/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ClipVault running on a phone, next to the headline: Copy on one device. Paste on all the others.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
   <style>
     :root {
@@ -159,8 +167,6 @@
         <li><b>One-time</b><span>For passwords and login codes. Hidden until you reveal it, deleted after the first copy or after 10 minutes.</span></li>
         <li><b>Pin, search</b><span>Pinned clips stay until you delete them. Everything else is deleted after 7 days.</span></li>
         <li><b>Android</b><span>Send to ClipVault from the share sheet or the menu for selected text, or from a Quick Settings tile.</span></li>
-        <li><b>Terminal</b><span><code>echo hi | clipvault send</code> and <code>clipvault watch --copy</code> put your phone's clips on your computer's clipboard.</span></li>
-        <li><b>Yours</b><span>The first vault claims your server, so nobody else can use your address or your free quota.</span></li>
       </ul>
     </div>
   </section>
