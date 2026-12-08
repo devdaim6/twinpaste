@@ -229,7 +229,7 @@
 
     /* Navigation: a thin bar across the top with a deeper notch in the middle that holds the links.
        Notch idea from the MIT-licensed NotchNavbar in Vengeance UI, rebuilt here in plain CSS and SVG. */
-    .nav-bar { --notch-top: 40px; --curve: 32px;
+    .nav-bar { --notch-top: 40px; --curve: 28px;
       position: sticky; top: 0; z-index: 10; display: flex; height: var(--nav-h);
       margin-bottom: calc(-1 * var(--nav-h)); pointer-events: none; }
     @media (min-width: 640px) { .nav-bar { --curve: 48px; } }
@@ -243,9 +243,10 @@
     .notch-curve.end { transform: scaleX(-1); }
     .notch-curve svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
     .notch-curve path { fill: none; stroke: var(--nav-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
-    .nav { display: flex; align-items: center; gap: var(--s6); flex: 0 1 auto; min-width: 0; height: 100%;
+    .nav { display: flex; align-items: center; gap: var(--s3); flex: 0 1 auto; min-width: 0; height: 100%;
       padding-inline: var(--s2); box-shadow: inset 0 -1px var(--nav-line); }
     @media (min-width: 640px) { .nav { gap: var(--s8); padding-inline: var(--s4); } }
+    @media (max-width: 359px) { .gh-label { display: none; } }
     .hero-band { padding-top: var(--nav-h); }
     .brand { display: flex; align-items: center; gap: var(--s2); font-weight: 600; font-size: 17px; text-decoration: none; }
     .brand img { width: 24px; height: 24px; }
@@ -526,7 +527,7 @@
         <a href="#security">Security</a>
         <a href="#download">Download</a>
         <a href="#faq">FAQ</a>
-        <a class="btn gh" data-gh="" href="https://github.com/devdaim6/twinpaste"><svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z"/></svg>GitHub<span class="stars" id="stars" hidden></span></a>
+        <a class="btn gh" aria-label="Twinpaste on GitHub" data-gh="" href="https://github.com/devdaim6/twinpaste"><svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M239.18,97.26A16.38,16.38,0,0,0,224.92,86l-59-4.76L143.14,26.15a16.36,16.36,0,0,0-30.27,0L90.11,81.23,31.08,86a16.46,16.46,0,0,0-9.37,28.86l45,38.83L53,211.75a16.38,16.38,0,0,0,24.5,17.82L128,198.49l50.53,31.08A16.4,16.4,0,0,0,203,211.75l-13.76-58.07,45-38.83A16.43,16.43,0,0,0,239.18,97.26Zm-15.34,5.47-48.7,42a8,8,0,0,0-2.56,7.91l14.88,62.8a.37.37,0,0,1-.17.48c-.18.14-.23.11-.38,0l-54.72-33.65a8,8,0,0,0-8.38,0L69.09,215.94c-.15.09-.19.12-.38,0a.37.37,0,0,1-.17-.48l14.88-62.8a8,8,0,0,0-2.56-7.91l-48.7-42c-.12-.1-.23-.19-.13-.5s.18-.27.33-.29l63.92-5.16A8,8,0,0,0,103,91.86l24.62-59.61c.08-.17.11-.25.35-.25s.27.08.35.25L153,91.86a8,8,0,0,0,6.75,4.92l63.92,5.16c.15,0,.24,0,.33.29S224,102.63,223.84,102.73Z"/></svg><span class="gh-label">GitHub</span><span class="stars" id="stars" hidden></span></a>
       </nav>
     </div>
     <span class="notch-curve end" aria-hidden="true"><svg viewBox="0 0 48 64" preserveAspectRatio="none"><path d="M0 39.5C24 39.5 24 63.5 48 63.5"/></svg></span>
