@@ -47,7 +47,7 @@ Everything runs on Cloudflare's free plan, using Workers and Durable Objects wit
 
 ### Settings
 
-Set these in [`worker/wrangler.toml`](worker/wrangler.toml) and run `./deploy.sh` again.
+Set these in [`wrangler.toml`](wrangler.toml) and run `./deploy.sh` again.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

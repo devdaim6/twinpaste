@@ -9,10 +9,13 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "npm run dev --prefix worker",
-    "test": "npm test --prefix worker",
+    "dev": "wrangler dev --port 8787 --var MAX_VAULTS:50",
+    "test": "node worker/test/e2e.mjs",
     "deploy": "./deploy.sh",
     "icons": "node tools/make-icons.mjs",
     "android": "cd android && ./gradlew assembleRelease"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
   }
 }

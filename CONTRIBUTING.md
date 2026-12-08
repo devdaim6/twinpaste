@@ -7,7 +7,7 @@ Thanks for helping. Bug reports, fixes and small focused features are all welcom
 You need Node.js 22+. For the Android app you also need JDK 17+ and the Android SDK (compile SDK 36).
 
 ```sh
-npm install --prefix worker
+npm install
 npm run dev      # http://localhost:8787
 npm test         # starts a throwaway server, runs every end-to-end test, stops it
 ```

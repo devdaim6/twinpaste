@@ -15,11 +15,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: worker/package-lock.json
-      - run: npm ci --prefix worker
+      - run: npm ci
       - name: Syntax check
         run: for f in web/*.js cli/*.mjs worker/src/*.js worker/test/*.mjs tools/*.mjs; do node --check "$f"; done
-      - run: npm test --prefix worker
+      - run: npm test
 
   android:
     name: Android build and lint
