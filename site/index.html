@@ -229,7 +229,7 @@
 
     /* Navigation: a thin bar across the top with a deeper notch in the middle that holds the links.
        Notch idea from the MIT-licensed NotchNavbar in Vengeance UI, rebuilt here in plain CSS and SVG. */
-    .nav-bar { --notch-top: 40px; --curve: 28px;
+    .nav-bar { --notch-top: calc(var(--nav-h) * 0.625); --curve: 28px; /* 40/64: matches the curve drawn in a 64-high box */
       position: sticky; top: 0; z-index: 10; display: flex; height: var(--nav-h);
       margin-bottom: calc(-1 * var(--nav-h)); pointer-events: none; }
     @media (min-width: 640px) { .nav-bar { --curve: 48px; } }
@@ -237,7 +237,7 @@
     .notch-fill, .notch-curve, .nav { background: var(--nav-bg);
       -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px); }
     .notch-fill { flex: 1 1 0; min-width: 0; height: var(--notch-top); box-shadow: inset 0 -1px var(--nav-line); }
-    .notch-curve { position: relative; flex: 0 0 var(--curve); height: 100%; margin-inline: -0.5px;
+    .notch-curve { position: relative; flex: 0 0 var(--curve); height: 100%;
       -webkit-mask: var(--shape) 0 0 / 100% 100% no-repeat; mask: var(--shape) 0 0 / 100% 100% no-repeat;
       --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 64' preserveAspectRatio='none'%3E%3Cpath d='M0 0H48V64C24 64 24 40 0 40Z'/%3E%3C/svg%3E"); }
     .notch-curve.end { transform: scaleX(-1); }
