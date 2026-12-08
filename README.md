@@ -7,27 +7,18 @@ Your own end-to-end encrypted clipboard between your devices. Copy on your lapto
   <img src="docs/screenshots/desktop.png" alt="ClipVault on a laptop" width="520">
 </p>
 
-- Works in any browser and installs as an app on iPhone, iPad, Mac, Windows and Linux. There is also a native Android app and a command-line tool.
-- Clips reach your other devices over a WebSocket in about a tenth of a second.
-- Send files up to 25 MB, such as photos and PDFs. They are encrypted in 1 MB chunks, and images get a preview.
-- Connect a phone by scanning a QR code with its camera. A new device can also show a code for a connected one to scan.
-- One-time clips suit passwords and login codes. They stay hidden until you reveal them and are deleted after the first copy, or after 10 minutes.
-- Pinned clips stay until you delete them. Everything else is deleted after 7 days. Search finds any clip by its text, file name or device.
-- On Android, ClipVault appears in the share sheet (several files at once) and in the menu for selected text, and adds a Quick Settings tile and launcher shortcuts.
-- The first vault you create claims your server, so nobody else can use your address or your free quota.
+## Get started
 
-## How the encryption works
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up). No credit card, no terminal.
 
-Your **vault key** is 24 random characters (120 bits), like `7K2M-QX9D-…`. Every device derives two values from it with PBKDF2-SHA256:
+1. Click the button. Cloudflare copies ClipVault into your GitHub account and deploys it to your own free plan.
 
-- an **AES-256-GCM key** that encrypts every clip and file chunk on the device, and never leaves it;
-- a **vault secret** that the device sends to address the vault. The server only keeps its SHA-256 hash.
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/devdaim6/clipvault)
 
-The server sees ciphertext, sizes and timestamps. It never sees the key, your text, file names or device names. Pairing links put the key in the URL fragment (`#k=…`), which browsers never send to a server. Linking a device the other way round uses a one-time ECDH key exchange, so the server can't read the key it relays. Details and limits are in [SECURITY.md](SECURITY.md).
+2. Open the address it gives you, like `https://clipvault.<you>.workers.dev`, and press **Open vault**. Do this right away: the first vault claims your server. Save the vault key in your password manager.
+3. Scan the QR code with your phone's camera and tap **Open vault**. On iPhone, tap **Share → Add to Home Screen** to use it like an app.
 
-## Deploy your own (free, about 5 minutes)
-
-You need [Node.js 22+](https://nodejs.org) and a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+To deploy from a terminal instead, with [Node.js 22+](https://nodejs.org):
 
 ```sh
 git clone https://github.com/devdaim6/clipvault.git
@@ -35,39 +26,23 @@ cd clipvault
 ./deploy.sh
 ```
 
-`deploy.sh` installs Wrangler, opens a browser window to log in to Cloudflare the first time, and deploys. It prints your address, something like `https://clipvault.<your-subdomain>.workers.dev`.
+## What it does
 
-Then:
-
-1. Open that address on your laptop and press **Open vault**. Save the vault key in your password manager.
-2. Scan the QR code with your phone's camera and tap **Open vault**.
-3. On iPhone, tap **Share → Add to Home Screen** to install it as an app.
+- Works in any browser and installs as an app on iPhone, iPad, Mac, Windows and Linux. There is also an Android app and a command-line tool.
+- Clips reach your other devices over a WebSocket in about a tenth of a second.
+- Send files up to 25 MB, such as photos and PDFs. They are encrypted in 1 MB chunks, and images get a preview.
+- Connect a phone by scanning a QR code with its camera. A new device can also show a code for a connected one to scan.
+- One-time clips suit passwords and login codes. They stay hidden until you reveal them and are deleted after the first copy, or after 10 minutes.
+- Pinned clips stay until you delete them. Everything else is deleted after 7 days. Search finds any clip by its text, file name or device.
+- On Android, ClipVault appears in the share sheet (several files at once) and in the menu for selected text, and adds a Quick Settings tile and launcher shortcuts.
 
 Everything runs on Cloudflare's free plan, using Workers and Durable Objects with SQLite storage. The free plan allows 100,000 requests a day; a day of heavy clipboard use is a few thousand.
 
-### Settings
-
-Set these in [`wrangler.toml`](wrangler.toml) and run `./deploy.sh` again.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `TTL_DAYS` | `7` | Unpinned clips are deleted after this many days |
-| `MAX_VAULTS` | `1` | How many vaults this server accepts. Raise it to share the server with family or friends; each vault stays separate and private |
-
-To use your own domain, add a [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) to the `clipvault` Worker in the Cloudflare dashboard.
-
 ## Android app
 
-Download `app-release.apk` from the [releases page](../../releases), or build it yourself with JDK 17+ and the Android SDK:
+[Download clipvault.apk](https://github.com/devdaim6/clipvault/releases/latest/download/clipvault.apk) from the latest release and open it to install. It needs Android 10 or newer. On first launch, enter your server address, then scan the QR code shown on another device.
 
-```sh
-cd android
-./gradlew assembleRelease      # → app/build/outputs/apk/release/app-release.apk
-```
-
-On first launch, enter your server address, then scan the QR code shown on another device. The app is a small native shell that bundles the same web app, so it opens without downloading anything and only ever talks to your server. It needs Android 10 or newer.
-
-> The release build is signed with the debug key so it installs directly. To publish on Google Play, create your own signing key and change `signingConfig` in `android/app/build.gradle`.
+To get updates automatically, add `https://github.com/devdaim6/clipvault` in [Obtainium](https://github.com/ImranR98/Obtainium).
 
 ## Command line
 
@@ -83,9 +58,30 @@ clipvault watch --copy        # put every clip from your phone on this computer'
 
 The pairing link is under **Pair device → Copy link** in the app.
 
+## How the encryption works
+
+Your **vault key** is 24 random characters (120 bits), like `7K2M-QX9D-…`. Every device derives two values from it with PBKDF2-SHA256:
+
+- an **AES-256-GCM key** that encrypts every clip and file chunk on the device, and never leaves it;
+- a **vault secret** that the device sends to address the vault. The server only keeps its SHA-256 hash.
+
+The server sees ciphertext, sizes and timestamps. It never sees the key, your text, file names or device names. Pairing links put the key in the URL fragment (`#k=…`), which browsers never send to a server. Linking a device the other way round uses a one-time ECDH key exchange, so the server can't read the key it relays. Details and limits are in [SECURITY.md](SECURITY.md).
+
+## Settings
+
+Change these in [`wrangler.toml`](wrangler.toml), then deploy again. If you used the button, edit the file in your copy of the repository on GitHub and Cloudflare redeploys it for you.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TTL_DAYS` | `7` | Unpinned clips are deleted after this many days |
+| `MAX_VAULTS` | `1` | How many vaults this server accepts. Raise it to share the server with family or friends; each vault stays separate and private |
+
+To use your own domain, add a [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) to the `clipvault` Worker in the Cloudflare dashboard.
+
 ## Develop
 
 ```sh
+npm install
 npm run dev        # local server with the web app at http://localhost:8787
 npm test           # end-to-end tests against a throwaway local server
 ```
@@ -96,8 +92,9 @@ Phones can't use `localhost`, and browsers only allow the encryption on https. T
 | --- | --- |
 | `web/` | The app: plain HTML, CSS and JavaScript modules, no build step. `crypto.js` and `vault-client.js` hold all the cryptography and the protocol |
 | `worker/` | The Cloudflare Worker (routing and auth) and Durable Objects (one per vault, plus a registry) |
-| `android/` | The Android app: one Activity with a WebView, a JavaScript bridge and a Quick Settings tile |
+| `android/` | The Android app: one Activity with a WebView, a JavaScript bridge and a Quick Settings tile. Build it with `npm run android` (JDK 17+ and the Android SDK) |
 | `cli/` | The `clipvault` command |
+| `site/` | The project website, published to GitHub Pages |
 | `tools/` | Icon generator |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to send changes.
