@@ -18,14 +18,60 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="ClipVault running on a phone, next to the headline: Copy on one device. Paste on all the others.">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101011" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="img/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "ClipVault",
+  "description": "An open-source, end-to-end encrypted clipboard you host yourself on the free Cloudflare plan. Sync text, links and files between your phone and computers.",
+  "url": "https://devdaim6.github.io/clipvault/",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Android, iOS, iPadOS, macOS, Windows, Linux",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "downloadUrl": "https://github.com/devdaim6/clipvault/releases/latest/download/clipvault.apk",
+  "image": "https://devdaim6.github.io/clipvault/img/social.png",
+  "screenshot": "https://devdaim6.github.io/clipvault/img/phone.png",
+  "sameAs": [
+    "https://github.com/devdaim6/clipvault"
+  ]
+}
+  </script>
   <style>
     /*
       Calm, Apple-like minimalism: system type (SF Pro on Apple devices), white and light-grey
       surfaces, near-black primary buttons, and the brand green only for small accents.
-      Radius rule: controls 8px, cards and windows 12px, the phone frame 36px.
+
+      Spacing: every value comes from one 4px scale. Layout uses role tokens
+      (--gutter, --section, --head-gap, --card, --grid-gap); the phone layout only changes
+      those roles, so desktop and mobile keep the same proportions.
+      Radius: controls 8px, cards and windows 12px, the phone frame 36px.
     */
     :root {
+      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+      --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px; --s20: 80px; --s28: 112px;
+
+      --gutter: var(--s6);
+      --section: var(--s28);
+      --head-gap: var(--s12);
+      --card: var(--s8);
+      --grid-gap: var(--s4);
+      --hero-top: var(--s20);
+      --hero-bottom: var(--s16);
+      --stage-pad: var(--s16);
+
       --bg: #ffffff;
       --stage: #f5f5f7;
       --surface: #ffffff;
@@ -41,6 +87,17 @@
       --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
       --ease: cubic-bezier(0.16, 1, 0.3, 1);
       color-scheme: light dark;
+    }
+    @media (max-width: 860px) {
+      :root {
+        --gutter: var(--s5);
+        --section: var(--s16);
+        --head-gap: var(--s10);
+        --card: var(--s6);
+        --hero-top: var(--s12);
+        --hero-bottom: var(--s10);
+        --stage-pad: var(--s10);
+      }
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -63,20 +120,22 @@
     body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
     a { color: inherit; }
     img { display: block; max-width: 100%; height: auto; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 var(--gutter); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+    [id] { scroll-margin-top: var(--s4); }
 
     /* Navigation */
-    .nav { display: flex; align-items: center; gap: 28px; height: 64px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; text-decoration: none; }
-    .brand img { width: 26px; height: 26px; }
-    .nav-links { margin-left: auto; display: flex; align-items: center; gap: 28px; font-size: 15px; }
+    .nav { display: flex; align-items: center; gap: var(--s8); height: var(--s16); }
+    .brand { display: flex; align-items: center; gap: var(--s3); font-weight: 600; font-size: 17px; text-decoration: none; }
+    .brand img { width: 24px; height: 24px; }
+    .nav-links { margin-left: auto; display: flex; align-items: center; gap: var(--s8); font-size: 15px; }
     .nav-links a { color: var(--text-2); text-decoration: none; transition: color 150ms var(--ease); }
     .nav-links a:hover { color: var(--text); }
 
     /* Buttons */
     .btn {
-      display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px;
+      display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+      min-height: 44px; padding: 0 var(--s5);
       border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
       font-size: 16px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer;
       transition: background-color 150ms var(--ease), transform 120ms var(--ease);
@@ -85,93 +144,42 @@
     .btn:active { transform: scale(0.98); }
     .btn.primary { background: var(--btn); color: var(--btn-ink); border-color: transparent; }
     .btn.primary:hover { background: var(--btn-hover); }
-    .btn.small { min-height: 36px; padding: 0 14px; font-size: 15px; }
-    .nav .btn { min-height: 36px; padding: 0 16px; font-size: 15px; color: var(--text); }
+    .btn.small, .nav .btn { min-height: 36px; padding: 0 var(--s4); font-size: 15px; }
+    .nav .btn { color: var(--text); }
 
     /* Hero */
-    .hero { padding: 80px 0 64px; }
-    h1 {
-      font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.05; letter-spacing: -0.035em; font-weight: 600;
-      margin: 0 0 24px;
-    }
+    .hero { padding: var(--hero-top) var(--gutter) var(--hero-bottom); }
+    h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); line-height: 1.05; letter-spacing: -0.035em; font-weight: 600; margin: 0 0 var(--s6); }
     h1 .line { display: block; text-wrap: balance; }
-    .lede { font-size: clamp(1.1rem, 2vw, 1.3rem); line-height: 1.5; color: var(--text-2); max-width: 34rem; margin: 0 0 36px; }
-    .actions { display: flex; gap: 12px; flex-wrap: wrap; }
+    .lede { font-size: clamp(1.1rem, 2vw, 1.3rem); line-height: 1.5; color: var(--text-2); max-width: 34rem; margin: 0 0 var(--s8); }
+    .actions { display: flex; gap: var(--s3); flex-wrap: wrap; }
 
     /* Product stage: the desktop app in a minimal window, the phone in front of it */
     .stage { background: var(--stage); overflow: hidden; }
-    .stage-inner { position: relative; padding-top: 64px; padding-bottom: 72px; }
+    .stage-inner { position: relative; padding-top: var(--stage-pad); padding-bottom: var(--stage-pad); }
     .window {
       margin: 0; width: 82%; border-radius: 12px; overflow: hidden; background: #fff;
-      border: 1px solid var(--line); box-shadow: 0 30px 60px -20px rgb(0 0 0 / 18%);
+      border: 1px solid var(--line); box-shadow: 0 32px 64px -24px rgb(0 0 0 / 18%);
     }
-    .window .chrome { display: flex; gap: 8px; padding: 12px 14px; background: #fff; border-bottom: 1px solid rgb(0 0 0 / 7%); }
-    .window .chrome i { width: 11px; height: 11px; border-radius: 50%; background: #dcdcdf; }
+    .window .chrome { display: flex; gap: var(--s2); padding: var(--s3) var(--s4); background: #fff; border-bottom: 1px solid rgb(0 0 0 / 7%); }
+    .window .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #dcdcdf; }
     .phone {
-      position: absolute; right: 24px; bottom: 32px; width: 27%; margin: 0;
-      border-radius: 36px; border: 9px solid #1d1d1f; overflow: hidden; background: #f7f4ee;
-      box-shadow: 0 30px 60px -16px rgb(0 0 0 / 30%);
+      position: absolute; right: var(--gutter); bottom: var(--s8); width: 27%; margin: 0;
+      border-radius: 36px; border: 8px solid #1d1d1f; overflow: hidden; background: #f7f4ee;
+      box-shadow: 0 32px 64px -16px rgb(0 0 0 / 30%);
     }
 
-    /* Sections */
-    .section { padding: 112px 0; }
-    h2 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 600; margin: 0 0 16px; max-width: 24ch; text-wrap: balance; }
-    .section-lede { color: var(--text-2); font-size: 19px; max-width: 36rem; margin: 0 0 56px; }
-    h3 { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 8px; }
-
-    /* Feature bento: 6 cells, no empty slots */
-    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-    .cell { background: var(--stage); border-radius: 12px; padding: 32px; display: flex; flex-direction: column; overflow: hidden; }
-    .cell p { color: var(--text-2); margin: 0; font-size: 16px; line-height: 1.5; }
-    .cell .icon { width: 28px; height: 28px; color: var(--accent); margin-bottom: 20px; }
-    .cell.live { grid-column: span 2; }
-    .cell.qr { grid-row: span 2; }
-    .cell.pin { grid-column: span 2; }
-    .shot { margin: 28px -32px -32px; border-top: 1px solid var(--line); background: #fff; }
-    .shot img { width: 100%; height: 220px; object-fit: cover; }
-    .cell.live .shot img { object-position: 50% 42%; }
-    .cell.once .shot img { height: 168px; object-position: 50% 100%; }
-    .qr-code { margin-top: auto; padding-top: 32px; }
-    .qr-code svg { display: block; width: 100%; max-width: 220px; color: #1d1d1f; background: #fff; border-radius: 12px; padding: 14px; }
-    .qr-code p { margin-top: 12px; font-size: 14px; }
-
-    /* Security: text and the real key diagram */
-    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
-    .split p { color: var(--text-2); margin: 0 0 16px; }
-    .split p strong { color: var(--text); font-weight: 600; }
-    pre, code { font-family: var(--mono); }
-    code { font-size: 0.92em; }
-    pre { margin: 0; padding: 28px; border-radius: 12px; background: var(--stage); font-size: 13.5px; line-height: 1.75; overflow-x: auto; }
-
-    /* Setup */
-    .steps { list-style: none; counter-reset: step; margin: 0 0 40px; padding: 0; display: grid; gap: 20px; max-width: 40rem; }
-    .steps li { counter-increment: step; display: grid; grid-template-columns: 36px 1fr; gap: 12px; color: var(--text-2); }
-    .steps li::before {
-      content: counter(step); display: grid; place-items: center; width: 26px; height: 26px; margin-top: 1px;
-      border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; font: 13px var(--mono); color: var(--text);
-    }
-    .or { color: var(--text-2); font-size: 15px; margin: 48px 0 12px; }
-
-    /* Downloads: live list from the GitHub releases API */
-    .download { background: var(--stage); }
-    .releases { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: 12px; border: 1px solid var(--line); }
-    .release { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; padding: 20px 24px; }
-    .release + .release { border-top: 1px solid var(--line); }
-    .release .ver { font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 10px; }
-    .release .meta { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
-    .release .meta a { color: var(--text-2); }
-    .tag { font-size: 12px; line-height: 16px; font-weight: 500; padding: 4px 10px; border-radius: 999px; background: var(--tint); color: var(--accent); }
-    .skeleton { height: 16px; border-radius: 4px; background: var(--stage); }
-    .skeleton.w1 { width: 120px; margin-bottom: 8px; } .skeleton.w2 { width: 220px; height: 12px; }
-    .release-note { color: var(--text-2); font-size: 15px; padding: 24px; margin: 0; }
-    .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
-    .platform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
-    .platform p { color: var(--text-2); margin: 0 0 16px; font-size: 16px; }
-    .platform pre { padding: 16px; background: var(--stage); }
+    /* Sections: equal rhythm everywhere. Two plain sections in a row share one gap. */
+    .section { padding-block: var(--section); }
+    .section:not(.tinted) + .section:not(.tinted) { padding-top: 0; }
+    .tinted { background: var(--stage); }
+    h2 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 600; margin: 0 0 var(--s4); max-width: 24ch; text-wrap: balance; }
+    .section-lede { color: var(--text-2); font-size: 19px; max-width: 36rem; margin: 0 0 var(--head-gap); }
+    h3 { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 var(--s2); }
 
     /* Comparison table */
     .compare { width: 100%; border-collapse: collapse; font-size: 16px; }
-    .compare th, .compare td { text-align: left; vertical-align: top; padding: 18px 16px; border-bottom: 1px solid var(--line); }
+    .compare th, .compare td { text-align: left; vertical-align: top; padding: var(--s5) var(--s4); border-bottom: 1px solid var(--line); }
     .compare thead th { font-size: 14px; font-weight: 600; color: var(--text-2); padding-top: 0; }
     .compare thead th:last-child { color: var(--accent); }
     .compare tbody th { font-weight: 600; width: 26%; }
@@ -179,23 +187,71 @@
     .compare td:last-child { color: var(--text); font-weight: 500; }
     .compare tr > :first-child { padding-left: 0; }
 
+    /* Feature bento: 6 cells, no empty slots */
+    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--grid-gap); }
+    .cell { background: var(--stage); border-radius: 12px; padding: var(--card); display: flex; flex-direction: column; overflow: hidden; }
+    .cell p { color: var(--text-2); margin: 0; font-size: 16px; line-height: 1.5; }
+    .cell .icon { width: 28px; height: 28px; color: var(--accent); margin-bottom: var(--s5); }
+    .cell.live { grid-column: span 2; }
+    .cell.qr { grid-row: span 2; }
+    .cell.pin { grid-column: span 2; }
+    .shot { margin: var(--s6) calc(-1 * var(--card)) calc(-1 * var(--card)); border-top: 1px solid var(--line); background: #fff; }
+    .shot img { width: 100%; height: 224px; object-fit: cover; }
+    .cell.live .shot img { object-position: 50% 42%; }
+    .cell.once .shot img { height: 168px; object-position: 50% 100%; }
+    .qr-code { margin-top: auto; padding-top: var(--s8); }
+    .qr-code svg { display: block; width: 100%; max-width: 224px; color: #1d1d1f; background: #fff; border-radius: 12px; padding: var(--s4); }
+    .qr-code p { margin-top: var(--s3); font-size: 14px; }
+
+    /* Security: text and the real key diagram */
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s16); align-items: center; }
+    .split p { color: var(--text-2); margin: 0 0 var(--s4); }
+    .split p strong { color: var(--text); font-weight: 600; }
+    pre, code { font-family: var(--mono); }
+    code { font-size: 0.92em; }
+    pre { margin: 0; padding: var(--card); border-radius: 12px; background: var(--stage); font-size: 13.5px; line-height: 1.75; overflow-x: auto; }
+
+    /* Setup */
+    .steps { list-style: none; counter-reset: step; margin: 0 0 var(--s10); padding: 0; display: grid; gap: var(--s5); max-width: 40rem; }
+    .steps li { counter-increment: step; display: grid; grid-template-columns: var(--s10) 1fr; gap: var(--s2); color: var(--text-2); }
+    .steps li::before {
+      content: counter(step); display: grid; place-items: center; width: 28px; height: 28px;
+      border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; font: 13px var(--mono); color: var(--text);
+    }
+    .or { color: var(--text-2); font-size: 15px; margin: var(--s12) 0 var(--s3); }
+
+    /* Downloads: live list from the GitHub releases API */
+    .releases { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: 12px; border: 1px solid var(--line); }
+    .release { display: grid; grid-template-columns: 1fr auto; gap: var(--s4); align-items: center; padding: var(--s5) var(--s6); }
+    .release + .release { border-top: 1px solid var(--line); }
+    .release .ver { font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: var(--s3); }
+    .release .meta { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .release .meta a { color: var(--text-2); }
+    .tag { font-size: 12px; line-height: 16px; font-weight: 500; padding: var(--s1) var(--s3); border-radius: 999px; background: var(--tint); color: var(--accent); }
+    .skeleton { height: 16px; border-radius: 4px; background: var(--stage); }
+    .skeleton.w1 { width: 120px; margin-bottom: var(--s2); } .skeleton.w2 { width: 220px; height: 12px; }
+    .release-note { color: var(--text-2); font-size: 15px; padding: var(--s6); margin: 0; }
+    .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: var(--grid-gap); margin-top: var(--grid-gap); }
+    .platform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: var(--card); }
+    .platform p { color: var(--text-2); margin: 0 0 var(--s4); font-size: 16px; }
+    .platform pre { padding: var(--s4); background: var(--stage); }
+
     /* FAQ: plain disclosure rows, no boxes */
     .faq { max-width: 46rem; border-top: 1px solid var(--line); }
     .faq details { border-bottom: 1px solid var(--line); }
     .faq summary {
-      list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 24px;
-      min-height: 64px; font-size: 18px; font-weight: 500;
+      list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: var(--s6);
+      min-height: var(--s16); padding-block: var(--s3); font-size: 18px; font-weight: 500;
     }
     .faq summary::-webkit-details-marker { display: none; }
     .faq summary::after { content: "+"; font: 400 24px/1 var(--sans); color: var(--text-2); transition: transform 200ms var(--ease); }
     .faq details[open] summary::after { transform: rotate(45deg); }
-    .faq details p { color: var(--text-2); margin: 0 0 24px; max-width: 40rem; }
+    .faq details p { color: var(--text-2); margin: 0 0 var(--s6); max-width: 40rem; }
 
-    .gh { gap: 8px; }
     .gh .icon { width: 16px; height: 16px; }
-    .stars { font-variant-numeric: tabular-nums; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--line); color: var(--text-2); }
+    .stars { font-variant-numeric: tabular-nums; padding-left: var(--s2); border-left: 1px solid var(--line); color: var(--text-2); }
 
-    footer { display: flex; gap: 24px; flex-wrap: wrap; padding: 32px 24px 48px; color: var(--text-2); font-size: 14px; }
+    footer { display: flex; gap: var(--s6); flex-wrap: wrap; padding: var(--s8) var(--gutter) var(--s12); border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; }
     footer a { color: var(--text-2); }
 
     /* Content fades in as it enters the viewport; only when JS runs and motion is welcome */
@@ -204,31 +260,30 @@
       .js .reveal.in { opacity: 1; transform: none; }
     }
 
+    /* Phone layout: same roles, smaller values (set in :root above), single column */
     @media (max-width: 860px) {
       .nav-links a:not(.btn) { display: none; }
-      .hero { padding: 48px 0 40px; }
-      .section { padding: 72px 0; }
-      .stage-inner { padding-top: 40px; padding-bottom: 0; }
       .window { display: none; }
-      .phone { position: static; width: min(280px, 78%); margin: 0 auto; border-bottom: 0; border-radius: 36px 36px 0 0; }
+      .stage-inner { padding-bottom: 0; }
+      .phone { position: static; width: min(280px, 80%); margin: 0 auto; border-bottom: 0; border-radius: 36px 36px 0 0; }
       .bento, .split, .platforms { grid-template-columns: 1fr; }
+      .split { gap: var(--s10); }
       .cell.live, .cell.pin { grid-column: auto; }
       .cell.qr { grid-row: auto; }
-      .cell { padding: 24px; }
-      .shot { margin: 24px -24px -24px; }
-      .release { grid-template-columns: 1fr; }
+      .release { grid-template-columns: 1fr; padding: var(--s5); }
+      pre { font-size: 12px; }
       .compare thead { display: none; }
-      .compare tr { display: block; padding: 16px 0; border-bottom: 1px solid var(--line); }
-      .compare th, .compare td { display: block; width: auto; border: 0; padding: 4px 0; }
-      .compare td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--text-2); font-weight: 400; margin-top: 8px; }
+      .compare tr { display: block; padding: var(--s4) 0; border-bottom: 1px solid var(--line); }
+      .compare th, .compare td { display: block; width: auto; border: 0; padding: var(--s1) 0; }
+      .compare td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--text-2); font-weight: 400; margin-top: var(--s2); }
       .compare td:last-child::before { color: var(--accent); }
-      pre { font-size: 12px; padding: 20px; }
     }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
   <header class="wrap nav">
-    <a class="brand" href="#"><img src="img/icon.svg" alt="">ClipVault</a>
+    <a class="brand" href="#"><img src="img/icon.svg" width="24" height="24" alt="">ClipVault</a>
     <nav class="nav-links" aria-label="Main">
       <a href="#features">Features</a>
       <a href="#security">Security</a>
@@ -252,7 +307,7 @@
       <div class="wrap stage-inner">
         <figure class="window">
           <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
-          <img src="img/desktop.png" width="1200" height="860" alt="ClipVault in a desktop browser, showing clips from a MacBook, a Pixel and an iPhone">
+          <img src="img/desktop.png" width="1200" height="860" fetchpriority="high" alt="ClipVault in a desktop browser, showing clips from a MacBook, a Pixel and an iPhone">
         </figure>
         <figure class="phone">
           <img src="img/phone.png" width="780" height="1520" alt="ClipVault on an iPhone, showing the same clips">
@@ -276,14 +331,14 @@
       </table>
     </section>
 
-    <section id="features" class="wrap section" style="padding-top: 0">
+    <section id="features" class="wrap section">
       <h2 class="reveal">Your clipboard, on every device you own.</h2>
       <p class="section-lede reveal">Works in any browser, installs like an app on iPhone and computers, and has an Android app and a command-line tool.</p>
       <div class="bento">
         <article class="cell live reveal">
           <h3>Live sync</h3>
           <p>A clip you send shows up on your other devices about a tenth of a second later.</p>
-          <div class="shot"><img src="img/desktop.png" alt="" loading="lazy"></div>
+          <div class="shot"><img src="img/desktop.png" width="1200" height="860" alt="" loading="lazy"></div>
         </article>
         <article class="cell qr reveal">
           <h3>Pair with a QR code</h3>
@@ -298,7 +353,7 @@
         <article class="cell once reveal">
           <h3>One-time clips</h3>
           <p>For passwords and login codes. Hidden until revealed, deleted after the first copy.</p>
-          <div class="shot"><img src="img/phone.png" alt="" loading="lazy"></div>
+          <div class="shot"><img src="img/phone.png" width="780" height="1520" alt="" loading="lazy"></div>
         </article>
         <article class="cell reveal">
           <svg class="icon" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M176,148a12,12,0,1,1-12-12A12,12,0,0,1,176,148ZM92,136a12,12,0,1,0,12,12A12,12,0,0,0,92,136Zm148,24v24a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V161.13A113.38,113.38,0,0,1,51.4,78.72L26.34,53.66A8,8,0,0,1,37.66,42.34L63.82,68.5a111.43,111.43,0,0,1,128.55-.19l26-26a8,8,0,0,1,11.32,11.32L204.82,78.5c.75.71,1.5,1.43,2.24,2.17A111.25,111.25,0,0,1,240,160Zm-16,0a96,96,0,0,0-96-96h-.34C74.91,64.18,32,107.75,32,161.13V184H224Z"/></svg>
@@ -313,7 +368,7 @@
       </div>
     </section>
 
-    <section id="security" class="section" style="padding-top: 0">
+    <section id="security" class="section">
       <div class="wrap split">
         <div class="reveal">
           <h2>The server can't read your clips.</h2>
@@ -333,7 +388,7 @@
       </div>
     </section>
 
-    <section id="setup" class="wrap section" style="padding-top: 0">
+    <section id="setup" class="wrap section">
       <h2 class="reveal">Running in five minutes.</h2>
       <p class="section-lede reveal">You need a free Cloudflare account. No credit card, no terminal, no database to create.</p>
       <ol class="steps reveal">
@@ -348,7 +403,7 @@ cd clipvault
 ./deploy.sh</pre>
     </section>
 
-    <section id="download" class="section download">
+    <section id="download" class="section tinted">
       <div class="wrap">
         <h2 class="reveal">Download.</h2>
         <p class="section-lede reveal">The Android app needs Android 10 or newer. Every release is built from this repository by GitHub Actions.</p>
@@ -443,7 +498,7 @@ clipvault watch --copy</pre>
       // Star count on the GitHub button, from the same public API.
       function stars(n) {
         var out = document.getElementById('stars');
-        if (!n) return;
+        if (typeof n !== 'number') return;
         out.textContent = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
         out.hidden = false;
         out.parentNode.setAttribute('aria-label', 'GitHub, ' + n + ' stars');

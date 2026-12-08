@@ -1,0 +1,7 @@
+# Search engines only read robots.txt at the root of a domain. On GitHub Pages this
+# project site lives under /clipvault/, so this file takes effect only if the site
+# moves to its own domain. Submit the sitemap in Google Search Console meanwhile.
+User-agent: *
+Allow: /
+
+Sitemap: https://devdaim6.github.io/clipvault/sitemap.xml
