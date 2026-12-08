@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.twinpaste.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'dev.twinpaste.app'
+        minSdk 29          // Android 10+
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signed with the debug key so the APK installs straight away.
+            // For Play Store distribution, create your own keystore instead.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // The app ships the exact same web UI as the website (../../web), served locally.
+    sourceSets {
+        main {
+            assets.srcDirs = ['../../web']
+        }
+    }
+}

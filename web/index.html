@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Twinpaste</title>
+  <meta name="description" content="Your own end-to-end encrypted clipboard between devices.">
+  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161614" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Twinpaste">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <!-- Also sent as a header by the server; repeated here for the Android app, which serves these files itself. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <!-- Setup -->
+  <main id="setup" class="setup" hidden>
+    <div class="setup-inner">
+      <h1 class="wordmark">Twinpaste</h1>
+      <p class="lede">A private clipboard between your devices. Clips are encrypted on the device before they leave it, so the server only ever stores ciphertext.</p>
+
+      <label class="field" id="server-field" hidden>
+        <span>Server URL</span>
+        <input id="server-url" type="url" inputmode="url" placeholder="https://twinpaste.you.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+
+      <div class="tabs" role="tablist" id="tabs">
+        <button role="tab" id="tab-new" aria-selected="true" aria-controls="pane-new" type="button">New vault</button>
+        <button role="tab" id="tab-join" aria-selected="false" aria-controls="pane-join" type="button">Join a vault</button>
+      </div>
+      <p class="hint" id="claimed-note" hidden>This server already has a vault. Connect this device to it.</p>
+
+      <section id="pane-new" role="tabpanel" aria-labelledby="tab-new">
+        <p class="hint">Your vault key. Any device with it can read your clips; the server can't. Keep a copy in your password manager.</p>
+        <div class="keybox">
+          <code id="new-key"></code>
+          <button class="ghost small" id="copy-new-key" type="button">Copy</button>
+        </div>
+        <button class="ghost small" id="regen-key" type="button">Generate another</button>
+      </section>
+
+      <section id="pane-join" role="tabpanel" aria-labelledby="tab-join" hidden>
+        <div class="join-ways">
+          <button class="primary" id="scan" type="button">Scan a code</button>
+          <button class="ghost" id="show-link" type="button">Show a code</button>
+        </div>
+        <p class="hint">On a connected device, open <b>Pair device</b>. Scan the code it shows, or show yours and scan it from there.</p>
+
+        <div class="link-offer" id="link-offer" hidden>
+          <div class="qr" id="link-qr" role="img" aria-label="QR code that lets a connected device add this one"></div>
+          <p class="link-code-row">Code <kbd id="link-code"></kbd></p>
+          <p class="fine center" id="link-status">Waiting for a connected device to scan this…</p>
+          <button class="ghost small" id="link-cancel" type="button">Cancel</button>
+        </div>
+
+        <label class="field">
+          <span>Or type the vault key</span>
+          <input id="join-key" type="text" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        </label>
+      </section>
+
+      <label class="field">
+        <span>Device name</span>
+        <input id="device-name" type="text" maxlength="40" autocomplete="off">
+      </label>
+
+      <button class="primary wide" id="setup-go" type="button">Open vault</button>
+      <p class="error" id="setup-error" role="alert"></p>
+    </div>
+  </main>
+
+  <!-- App -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <span class="wordmark small">Twinpaste</span>
+      <span class="status" id="status" aria-live="polite"><i></i><span>Connecting</span></span>
+      <button class="ghost small" id="open-pair" type="button">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="6" height="6" rx="1"/><rect x="14.5" y="3.5" width="6" height="6" rx="1"/><rect x="3.5" y="14.5" width="6" height="6" rx="1"/><path d="M14.5 14.5h2v2h-2zM18.5 18.5h2v2h-2zM14.5 19.5h1M19.5 14.5v1" stroke-linecap="round"/></svg>
+        Pair device
+      </button>
+      <button class="icon-btn" id="open-settings" type="button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+      </button>
+    </header>
+
+    <section class="composer" id="composer">
+      <textarea id="input" rows="3" placeholder="Type or paste here, or drop a file" aria-label="Clip text"></textarea>
+      <div class="upload" id="upload" hidden>
+        <div class="bar"><i id="upload-bar"></i></div>
+        <span id="upload-label"></span>
+      </div>
+      <div class="composer-actions">
+        <button class="ghost" id="send-clipboard" type="button">Send clipboard</button>
+        <label class="ghost button">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-8.9 8.9a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8.2-8.2"/></svg>
+          Attach
+          <input id="attach" type="file" multiple hidden>
+        </label>
+        <label class="toggle" title="Hidden until revealed, deleted after the first copy or after 10 minutes">
+          <input type="checkbox" id="once">
+          <span>One-time</span>
+        </label>
+        <span class="spacer"></span>
+        <span class="shortcut" aria-hidden="true"><kbd id="mod-key">Ctrl</kbd> <kbd>↵</kbd></span>
+        <button class="primary" id="send" type="button">Send</button>
+      </div>
+    </section>
+
+    <input class="search" id="search" type="search" placeholder="Search clips" aria-label="Search clips" hidden>
+    <section class="clips" id="clips" aria-label="Clips"></section>
+    <p class="no-match" id="no-match" hidden>No clips match your search.</p>
+
+    <div class="empty" id="empty" hidden>
+      <h2 class="empty-title">Connect your phone</h2>
+      <p>Scan this with your phone's camera. After that, anything you send shows up on both.</p>
+      <div class="qr" id="empty-qr" role="img" aria-label="QR code containing your vault pairing link"></div>
+      <p class="warn" id="empty-warn" hidden></p>
+      <p class="fine">This code is also under <b>Pair device</b>.</p>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <dialog id="settings">
+    <form method="dialog" class="sheet">
+      <header class="sheet-head">
+        <h2>Settings</h2>
+        <button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+
+      <label class="field">
+        <span>Device name</span>
+        <input id="set-device" type="text" maxlength="40">
+      </label>
+
+      <label class="field" id="set-server-field" hidden>
+        <span>Server URL</span>
+        <input id="set-server" type="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </label>
+
+      <div class="field">
+        <span>Vault key</span>
+        <div class="keybox">
+          <code id="set-key" class="blurred" tabindex="0" title="Click to reveal"></code>
+          <button class="ghost small" id="copy-key" type="button">Copy</button>
+        </div>
+      </div>
+
+      <dl class="stats" id="stats"></dl>
+      <p class="fine" id="limits-note"></p>
+
+      <div class="danger-zone">
+        <button class="ghost danger" id="wipe" type="button">Delete all clips</button>
+        <button class="ghost" id="logout" type="button">Disconnect this device</button>
+        <button class="ghost danger" id="destroy" type="button">Delete vault</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Pair a device -->
+  <dialog id="pair">
+    <form method="dialog" class="sheet">
+      <header class="sheet-head">
+        <h2>Pair a device</h2>
+        <button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+      <p class="steps">Scan this code with the other device's camera, or with <b>Scan a code</b> in Twinpaste.</p>
+      <div class="qr" id="pair-qr" role="img" aria-label="QR code containing your vault pairing link"></div>
+      <p class="warn" id="pair-warn" hidden></p>
+      <p class="fine center">The code contains your vault key. Only show it to your own devices.</p>
+      <div class="pair-actions">
+        <button class="ghost" id="scan-new-device" type="button">Scan the new device's code</button>
+        <button class="ghost" id="copy-pair-link" type="button">Copy link</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Camera scanner -->
+  <dialog id="scanner" class="scanner">
+    <div class="scanner-view">
+      <video id="scan-video" playsinline muted></video>
+      <div class="scan-frame" aria-hidden="true"></div>
+    </div>
+    <p class="scan-status" id="scan-status">Point the camera at the code</p>
+    <button class="ghost wide" id="scan-cancel" type="button">Cancel</button>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "twinpaste",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Your own end-to-end encrypted clipboard between devices, on Cloudflare's free plan.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "npm run dev --prefix worker",
+    "test": "npm test --prefix worker",
+    "deploy": "./deploy.sh",
+    "icons": "node tools/make-icons.mjs",
+    "android": "cd android && ./gradlew assembleRelease"
+  }
+}

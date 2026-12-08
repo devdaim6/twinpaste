@@ -1,0 +1,1235 @@
+import {
+  generateVaultKey, normalizeVaultKey, formatVaultKey, deriveVault, createLinkOffer, linkFingerprint, toB64, fromB64,
+} from './crypto.js';
+import {
+  VaultClient, serverInfo, pairingLink, linkRequestUrl, parsePairing, parseLinkRequest, takeLink, MAX_FILE_BYTES,
+} from './vault-client.js';
+import qrcode from './vendor/qrcode.mjs';
+
+const $ = (id) => document.getElementById(id);
+const STORE = 'twinpaste';
+const POLL_LIVE_MS = 60_000; // safety net while the WebSocket is up
+const POLL_FALLBACK_MS = 4_000; // while it's down
+const PING_MS = 25_000;
+
+// Present only inside the Android app (see MainActivity.java).
+const bridge = window.AndroidBridge || null;
+
+let cfg = loadCfg(); // { key, aes, secret, device, server? }
+let client = null;
+const clips = new Map(); // id -> clip from VaultClient (+ bytes/url/revealed, local only)
+let rev = 0;
+let loaded = false;
+let query = '';
+let syncing = null;
+let resync = false;
+let socket = null;
+let live = false;
+let socketFails = 0;
+let socketTimer = 0;
+let pingTimer = 0;
+let pollTimer = 0;
+let uploads = Promise.resolve();
+let newKey = '';
+let offer = null; // pending "show a code" link offer on the setup screen
+
+// Storage
+
+function loadCfg() {
+  try {
+    const c = JSON.parse(localStorage.getItem(STORE));
+    return c && c.aes && c.secret ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCfg() {
+  localStorage.setItem(STORE, JSON.stringify(cfg));
+}
+
+/** Where the API lives: same origin on the web, the configured server inside the Android app. */
+function apiBase() {
+  return bridge ? (cfg?.server || '') : '';
+}
+
+/** The address other devices should open (used in pairing QR codes). */
+function publicBase() {
+  return bridge ? cfg?.server || '' : location.origin;
+}
+
+// Sync
+
+function sync() {
+  if (!client) return Promise.resolve();
+  if (syncing) {
+    resync = true;
+    return syncing;
+  }
+  syncing = (async () => {
+    try {
+      const data = await client.list(rev);
+      if (data.rev < rev) clearClips(); // the vault was reset elsewhere
+      const fresh = [];
+      for (const c of data.clips) {
+        const old = clips.get(c.id);
+        clips.set(c.id, old ? { ...old, ...c } : c);
+        if (!old) fresh.push(c.id);
+      }
+      for (const [id, c] of clips) {
+        const meta = data.index.get(id);
+        if (!meta) dropClip(id);
+        else Object.assign(c, meta);
+      }
+      const missing = [...data.index.keys()].some((id) => !clips.has(id));
+      rev = missing ? 0 : data.rev;
+      if (missing) resync = true;
+      const first = !loaded;
+      loaded = true;
+      render(first ? [] : fresh);
+      setStatus();
+    } catch (e) {
+      if (e.code === 'no_vault') return vaultGone('This vault no longer exists on the server.');
+      setStatus(e.status === 0 ? 'Offline' : 'Sync failed');
+    } finally {
+      syncing = null;
+      if (resync) {
+        resync = false;
+        sync();
+      }
+      schedulePoll();
+    }
+  })();
+  return syncing;
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (!client || document.hidden) return;
+  pollTimer = setTimeout(sync, live ? POLL_LIVE_MS : POLL_FALLBACK_MS);
+}
+
+function connect() {
+  if (!client || socket || document.hidden) return;
+  let ws;
+  try {
+    ws = client.socket();
+  } catch {
+    return scheduleReconnect();
+  }
+  socket = ws;
+  ws.onopen = () => {
+    socketFails = 0;
+    live = true;
+    setStatus();
+    clearInterval(pingTimer);
+    pingTimer = setInterval(() => ws.readyState === 1 && ws.send('ping'), PING_MS);
+    schedulePoll();
+  };
+  ws.onmessage = (e) => {
+    if (e.data === 'pong') return;
+    try {
+      if (JSON.parse(e.data).rev !== rev) sync();
+    } catch { /* ignore */ }
+  };
+  ws.onclose = (e) => {
+    clearInterval(pingTimer);
+    if (socket !== ws) return;
+    socket = null;
+    live = false;
+    if (e.code === 4001) return vaultGone('This vault was deleted.');
+    setStatus();
+    schedulePoll();
+    scheduleReconnect();
+  };
+}
+
+function scheduleReconnect() {
+  clearTimeout(socketTimer);
+  if (!client || document.hidden) return;
+  socketTimer = setTimeout(connect, Math.min(30_000, 1000 * 2 ** socketFails++));
+}
+
+function disconnect() {
+  clearTimeout(socketTimer);
+  clearTimeout(pollTimer);
+  clearInterval(pingTimer);
+  if (socket) {
+    const ws = socket;
+    socket = null;
+    live = false;
+    ws.close();
+  }
+}
+
+function setStatus(problem) {
+  const s = $('status');
+  if (problem) {
+    s.dataset.state = 'error';
+    s.lastElementChild.textContent = problem;
+  } else {
+    s.dataset.state = live ? 'ok' : 'idle';
+    s.lastElementChild.textContent = live ? 'Live' : 'Synced';
+  }
+}
+
+function clearClips() {
+  for (const id of [...clips.keys()]) dropClip(id);
+}
+
+function dropClip(id) {
+  const c = clips.get(id);
+  if (c?.url) URL.revokeObjectURL(c.url);
+  clips.delete(id);
+}
+
+// Send
+
+function takeOnce() {
+  const box = $('once');
+  const once = box.checked;
+  box.checked = false;
+  return once;
+}
+
+function addLocal(clip, bytes) {
+  clips.set(clip.id, bytes ? { ...clip, bytes } : clip);
+  render();
+}
+
+async function sendText(text, { once = takeOnce() } = {}) {
+  if (!text || !text.trim()) return false;
+  setBusy(true);
+  try {
+    addLocal(await client.sendText(text, { once }));
+    return true;
+  } catch (e) {
+    toast('Send failed: ' + e.message);
+    return false;
+  } finally {
+    setBusy(false);
+  }
+}
+
+/** Uploads run one after another; each shows progress in the composer. */
+function sendFiles(files, { once = takeOnce() } = {}) {
+  const list = [...files];
+  const run = async () => {
+    for (const f of list) {
+      if (f.size > MAX_FILE_BYTES) {
+        toast(`${f.name} is ${fmtSize(f.size)}. Files can be up to ${fmtSize(MAX_FILE_BYTES)}.`);
+        continue;
+      }
+      await sendBytes(f.name, f.type, new Uint8Array(await f.arrayBuffer()), { once, blob: f });
+    }
+  };
+  uploads = uploads.then(run, run);
+  return uploads;
+}
+
+async function sendBytes(name, mime, bytes, { once = false, blob } = {}) {
+  if (bytes.length > MAX_FILE_BYTES) {
+    toast(`${name} is ${fmtSize(bytes.length)}. Files can be up to ${fmtSize(MAX_FILE_BYTES)}.`);
+    return false;
+  }
+  showUpload(name, 0);
+  try {
+    const thumb = await makeThumb(blob || new Blob([bytes], { type: mime }));
+    const clip = await client.sendFile({ name, mime, bytes, thumb }, { once, onProgress: (p) => showUpload(name, p) });
+    addLocal(clip, bytes);
+    return true;
+  } catch (e) {
+    toast(`Couldn't send ${name}: ${e.message}`);
+    return false;
+  } finally {
+    $('upload').hidden = true;
+  }
+}
+
+function showUpload(name, p) {
+  $('upload').hidden = false;
+  $('upload-bar').style.transform = `scaleX(${p})`;
+  $('upload-label').textContent = `Encrypting and sending ${name}… ${Math.round(p * 100)}%`;
+}
+
+/** A small JPEG preview stored inside the (encrypted) clip, so lists render without downloading files. */
+async function makeThumb(blob) {
+  if (!/^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(blob.type) || typeof createImageBitmap !== 'function') return undefined;
+  try {
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, 360 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close?.();
+    const url = canvas.toDataURL('image/jpeg', 0.72);
+    return url.length < 80_000 ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function sendClipboard() {
+  if (bridge) {
+    const text = await readAndroidClipboard();
+    if (!text) return toast('Clipboard is empty');
+    if (await sendText(text)) toast('Clipboard sent');
+    return;
+  }
+  try {
+    if (navigator.clipboard?.read) {
+      for (const item of await navigator.clipboard.read()) {
+        const img = item.types.find((t) => t.startsWith('image/'));
+        if (img) {
+          const blob = await item.getType(img);
+          await sendFiles([new File([blob], `clipboard.${img.split('/')[1]}`, { type: img })]);
+          return;
+        }
+        if (item.types.includes('text/plain')) {
+          const text = await (await item.getType('text/plain')).text();
+          if (await sendText(text)) toast('Clipboard sent');
+          else toast('Clipboard is empty');
+          return;
+        }
+      }
+      return toast('Clipboard is empty');
+    }
+    const text = await navigator.clipboard.readText();
+    if (await sendText(text)) toast('Clipboard sent');
+    else toast('Clipboard is empty');
+  } catch {
+    toast("Couldn't read the clipboard. Paste into the box instead.");
+  }
+}
+
+/** Android only lets the app read the clipboard once its window has focus. */
+async function readAndroidClipboard() {
+  for (let i = 0; i < 8; i++) {
+    const text = bridge.readClipboard();
+    if (text) return text;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return '';
+}
+
+function setBusy(busy) {
+  $('send').disabled = busy;
+  $('send-clipboard').disabled = busy;
+}
+
+// Clip actions
+
+async function getBytes(c, button) {
+  if (c.bytes) return c.bytes;
+  const label = button?.textContent;
+  try {
+    c.bytes = await client.download(c, {
+      onProgress: (p) => { if (button) button.textContent = `${Math.round(p * 100)}%`; },
+    });
+    return c.bytes;
+  } finally {
+    if (button) button.textContent = label;
+  }
+}
+
+async function copyText(text, button) {
+  let ok = false;
+  if (bridge) {
+    ok = bridge.copy(text) === true;
+  } else {
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      ok = legacyCopy(text);
+    }
+  }
+  if (button) flash(button, ok ? 'Copied' : 'Failed');
+  else toast(ok ? 'Copied' : 'Copy failed');
+  return ok;
+}
+
+function legacyCopy(text) {
+  const t = document.createElement('textarea');
+  t.value = text;
+  t.setAttribute('readonly', '');
+  t.style.cssText = 'position:fixed;opacity:0;top:0';
+  document.body.append(t);
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* unsupported */ }
+  t.remove();
+  return ok;
+}
+
+async function copyClip(c, button) {
+  if (await copyText(c.header.text, button)) await burnIfOnce(c);
+}
+
+const isImage = (c) => /^image\/(png|jpe?g|gif|webp|avif|bmp)$/.test(c.header.mime || '');
+const canCopyImage = (c) => !bridge && 'ClipboardItem' in window && isImage(c);
+
+async function copyImage(c, button) {
+  try {
+    // Safari needs the ClipboardItem created during the click, so hand it a promise.
+    const png = getBytes(c).then((b) => toPng(new Blob([b], { type: c.header.mime })));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    flash(button, 'Copied');
+    await burnIfOnce(c);
+  } catch {
+    flash(button, 'Failed');
+  }
+}
+
+async function toPng(blob) {
+  if (blob.type === 'image/png') return blob;
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  canvas.getContext('2d').drawImage(bmp, 0, 0);
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
+async function saveFile(c, button) {
+  let bytes;
+  try {
+    bytes = await getBytes(c, button);
+  } catch (e) {
+    return toast(`Download failed: ${e.message}`);
+  }
+  if (bridge) {
+    toast(bridge.saveFile(c.header.name, c.header.mime, toB64(bytes)) ? 'Saved to Downloads/Twinpaste' : 'Save failed');
+  } else {
+    if (!c.url) c.url = URL.createObjectURL(new Blob([bytes], { type: c.header.mime }));
+    const a = h('a', { href: c.url, download: c.header.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+  await burnIfOnce(c);
+}
+
+async function burnIfOnce(c) {
+  if (!c.header.once) return;
+  await deleteClip(c.id, { quiet: true });
+  toast('One-time clip used and destroyed');
+}
+
+async function deleteClip(id, { quiet = false } = {}) {
+  try {
+    await client.remove(id);
+    dropClip(id);
+    render();
+  } catch (e) {
+    if (!quiet) toast('Delete failed: ' + e.message);
+  }
+}
+
+async function togglePin(c) {
+  try {
+    Object.assign(c, await client.pin(c.id, !c.pinned));
+    render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+// Render
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, '');
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter((x) => x != null && x !== false));
+  return el;
+}
+
+const btn = (label, cls, onclick, title) => h('button', { type: 'button', class: cls, onclick, title }, label);
+
+function matches(c, q) {
+  if (!q) return true;
+  if (c.error) return false;
+  const hay = [c.header.text, c.header.name, c.header.from].filter(Boolean).join('\n').toLowerCase();
+  return hay.includes(q);
+}
+
+function render(freshIds = []) {
+  const all = [...clips.values()].sort((a, b) => (b.pinned - a.pinned) || (b.created - a.created));
+  const q = query.trim().toLowerCase();
+  const shown = all.filter((c) => matches(c, q));
+  // The newest clip is the one you almost always want: it alone gets the accent.
+  const newest = all.reduce((n, c) => (!n || c.created > n.created ? c : n), null);
+  $('clips').replaceChildren(...shown.map((c) => clipEl(c, freshIds.includes(c.id), c === newest)));
+  $('search').hidden = all.length < 4 && !query;
+  $('no-match').hidden = !q || shown.length > 0;
+
+  const empty = loaded && all.length === 0;
+  $('empty').hidden = !empty;
+  if (empty) {
+    renderQr($('empty-qr'), pairingLink(publicBase(), cfg.key));
+    showPairWarning($('empty-warn'));
+  }
+
+  // Only offer "Show more" when a text body is clipped.
+  requestAnimationFrame(() => {
+    for (const art of $('clips').children) {
+      const body = art.querySelector('pre.clip-body');
+      const more = art.querySelector('.more');
+      if (!body || !more) continue;
+      const open = art.classList.contains('expanded');
+      more.hidden = !open && body.scrollHeight <= body.clientHeight + 4;
+      more.textContent = open ? 'Show less' : 'Show more';
+    }
+  });
+}
+
+function clipEl(c, fresh, newest) {
+  const lead = newest ? 'primary' : 'ghost';
+  const cls = ['clip'];
+  if (fresh) cls.push('fresh');
+  if (c.error) cls.push('clip-error');
+  if (c.pinned) cls.push('pinned');
+  const once = !c.error && c.header.once;
+
+  const meta = h('div', { class: 'clip-meta' },
+    h('span', { class: 'from' }, c.error ? 'Unreadable' : c.header.from || 'Unknown device'),
+    h('time', { datetime: new Date(c.created).toISOString(), title: new Date(c.created).toLocaleString() }, ago(c.created)),
+    c.pinned ? h('span', { class: 'tag' }, 'Pinned') : null,
+    once ? h('span', { class: 'tag warn-tag' }, 'One-time') : null,
+  );
+  const actions = h('div', { class: 'clip-actions' });
+  let body;
+
+  if (c.error) {
+    body = h('p', { class: 'clip-note' }, "This clip can't be decrypted with your vault key.");
+  } else if (c.header.kind === 'text') {
+    if (once && !c.revealed) {
+      body = h('p', { class: 'clip-note' }, `Hidden · ${c.header.text.length} characters. Destroyed after the first copy.`);
+      actions.append(
+        btn('Copy and destroy', `${lead} small copy`, (e) => copyClip(c, e.currentTarget)),
+        btn('Reveal', 'ghost small', () => { c.revealed = true; render(); }),
+      );
+    } else {
+      body = h('pre', { class: 'clip-body' }, c.header.text);
+      actions.append(btn(once ? 'Copy and destroy' : 'Copy', `${lead} small copy`, (e) => copyClip(c, e.currentTarget)));
+      const url = singleUrl(c.header.text);
+      if (url) actions.append(h('a', { class: 'ghost small button', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open'));
+      actions.append(h('button', {
+        type: 'button', class: 'more', hidden: true,
+        onclick: (e) => {
+          const art = e.currentTarget.closest('.clip');
+          art.classList.toggle('expanded');
+          e.currentTarget.textContent = art.classList.contains('expanded') ? 'Show less' : 'Show more';
+        },
+      }, 'Show more'));
+    }
+  } else {
+    body = h('div', {},
+      c.header.thumb ? h('img', { class: 'clip-img', src: c.header.thumb, alt: c.header.name }) : null,
+      h('div', { class: 'clip-file' },
+        h('span', { class: 'name' }, c.header.name),
+        h('span', { class: 'size' }, fmtSize(c.header.size)),
+      ),
+    );
+    if (canCopyImage(c)) actions.append(btn('Copy', `${lead} small copy`, (e) => copyImage(c, e.currentTarget)));
+    actions.append(btn(bridge ? 'Save' : 'Download', canCopyImage(c) ? 'ghost small' : `${lead} small`, (e) => saveFile(c, e.currentTarget)));
+  }
+
+  if (!c.error && !once) {
+    actions.append(btn(c.pinned ? 'Unpin' : 'Pin', 'small subtle', () => togglePin(c), c.pinned ? 'Let this clip expire normally' : 'Keep this clip until you delete it'));
+  }
+  actions.append(btn('Delete', 'small del', () => deleteClip(c.id)));
+  return h('article', { class: cls.join(' '), 'data-id': c.id }, meta, body, actions);
+}
+
+function singleUrl(text) {
+  const t = text.trim();
+  if (!/^https?:\/\/\S+$/i.test(t)) return null;
+  try { return new URL(t).href; } catch { return null; }
+}
+
+function ago(ts) {
+  const s = Math.round((Date.now() - ts) / 1000);
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const hr = Math.round(m / 60);
+  if (hr < 24) return `${hr}h ago`;
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function fmtSize(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function flash(button, label) {
+  const old = button.textContent;
+  button.textContent = label;
+  button.disabled = true;
+  setTimeout(() => {
+    button.textContent = old;
+    button.disabled = false;
+  }, 1200);
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// QR codes
+
+function renderQr(el, text) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `-2 -2 ${n + 4} ${n + 4}`);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', d);
+  path.setAttribute('fill', '#000');
+  svg.append(path);
+  el.replaceChildren(svg);
+}
+
+/** A phone can only use a pairing link that points at a public https address. */
+function pairWarning(base) {
+  let u;
+  try { u = new URL(base); } catch { return null; }
+  const local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(u.host);
+  if (!local && u.protocol === 'https:') return null;
+  const why = local
+    ? `This page is running on ${u.host}, which only exists on this computer, so a phone can't open the link.`
+    : `This page uses plain http (${u.host}). Phones only allow the encryption on https pages.`;
+  return [
+    why + ' Deploy to Cloudflare for an https://…workers.dev address, or for a quick test run ',
+    h('code', {}, `cloudflared tunnel --url http://localhost:${u.port || 8787}`),
+    ' and open the https link it prints.',
+  ];
+}
+
+function showPairWarning(el) {
+  const w = pairWarning(publicBase());
+  el.hidden = !w;
+  if (w) el.replaceChildren(...w);
+}
+
+function openPair() {
+  renderQr($('pair-qr'), pairingLink(publicBase(), cfg.key));
+  showPairWarning($('pair-warn'));
+  $('pair').showModal();
+}
+
+/**
+ * A connected device answers a new device's "link me" code by sending it the vault key,
+ * encrypted to it. The person confirms the short code first, so a link or QR code from
+ * someone else can't trick them into handing over the key.
+ */
+async function answerLinkRequest(code) {
+  let fp;
+  try {
+    fp = await linkFingerprint(code);
+  } catch {
+    return toast("That isn't a Twinpaste code.");
+  }
+  if (!confirm(`Add a new device to your vault?\n\nOnly continue if the new device's screen shows the code ${fp}.`)) return;
+  try {
+    await client.answerLink(code, { key: cfg.key });
+    toast('Device linked. It will open the vault in a moment.');
+  } catch (e) {
+    toast(`Linking failed: ${e.message}`);
+  }
+}
+
+// Camera scanner
+// Native BarcodeDetector where available (Chrome, Android), jsQR elsewhere (iOS Safari).
+
+let scanStream = null;
+let scanRaf = 0;
+
+async function openScanner(onCode) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('No camera access here. Type the key instead.');
+    return;
+  }
+  const dlg = $('scanner');
+  const video = $('scan-video');
+  const status = $('scan-status');
+  status.textContent = 'Starting camera…';
+  dlg.showModal();
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch {
+    closeScanner();
+    toast('Camera permission was denied.');
+    return;
+  }
+  if (!dlg.open) return closeScanner(); // cancelled while the permission prompt was up
+  video.srcObject = scanStream;
+  await video.play().catch(() => {});
+  status.textContent = 'Point the camera at the code';
+
+  const detect = await makeDetector();
+  let busy = false;
+  const tick = async () => {
+    if (!scanStream) return;
+    if (!busy && video.readyState >= 2 && video.videoWidth) {
+      busy = true;
+      const text = await detect(video).catch(() => null);
+      busy = false;
+      if (text) {
+        if (onCode(text)) {
+          closeScanner();
+          return;
+        }
+        status.textContent = "That isn't a Twinpaste code";
+      }
+    }
+    scanRaf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+async function makeDetector() {
+  if ('BarcodeDetector' in window) {
+    try {
+      if ((await BarcodeDetector.getSupportedFormats()).includes('qr_code')) {
+        const bd = new BarcodeDetector({ formats: ['qr_code'] });
+        return async (v) => (await bd.detect(v))[0]?.rawValue || null;
+      }
+    } catch { /* fall back to jsQR */ }
+  }
+  await loadScript('vendor/jsQR.js');
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  return async (v) => {
+    const w = 480;
+    const ht = Math.round((v.videoHeight * w) / v.videoWidth);
+    canvas.width = w;
+    canvas.height = ht;
+    ctx.drawImage(v, 0, 0, w, ht);
+    const r = window.jsQR(ctx.getImageData(0, 0, w, ht).data, w, ht, { inversionAttempts: 'dontInvert' });
+    return r ? r.data : null;
+  };
+}
+
+const scripts = {};
+function loadScript(src) {
+  scripts[src] ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => {
+      delete scripts[src];
+      reject(new Error(`failed to load ${src}`));
+    };
+    document.head.append(s);
+  });
+  return scripts[src];
+}
+
+function closeScanner() {
+  cancelAnimationFrame(scanRaf);
+  if (scanStream) for (const t of scanStream.getTracks()) t.stop();
+  scanStream = null;
+  $('scan-video').srcObject = null;
+  if ($('scanner').open) $('scanner').close();
+}
+
+// Setup
+
+function guessDevice() {
+  if (bridge?.deviceName) return bridge.deviceName();
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Mac/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows PC';
+  if (/CrOS/.test(ua)) return 'Chromebook';
+  if (/Linux/.test(ua)) return 'Linux';
+  return 'Browser';
+}
+
+function setupServer() {
+  if (!bridge) return '';
+  return $('server-url').value.trim().replace(/\/+$/, '');
+}
+
+function selectTab(which, { focus = true } = {}) {
+  const isNew = which === 'new';
+  $('tab-new').setAttribute('aria-selected', String(isNew));
+  $('tab-join').setAttribute('aria-selected', String(!isNew));
+  $('pane-new').hidden = !isNew;
+  $('pane-join').hidden = isNew;
+  if (isNew) cancelOffer();
+  if (!isNew && focus && matchMedia('(hover: hover)').matches) $('join-key').focus();
+}
+
+/** Ask the server whether it already has a vault: if so, only offer "Join". */
+async function checkServer() {
+  const base = setupServer();
+  if (bridge && !/^https:\/\/[^\s/]+/.test(base)) return;
+  try {
+    const info = await serverInfo(base);
+    const canCreate = info.canCreate;
+    $('tabs').hidden = !canCreate;
+    $('claimed-note').hidden = canCreate;
+    if (!canCreate) selectTab('join', { focus: false });
+  } catch {
+    $('tabs').hidden = false;
+    $('claimed-note').hidden = true;
+  }
+}
+
+function showSetup(message = '') {
+  disconnect();
+  client = null;
+  $('app').hidden = true;
+  $('setup').hidden = false;
+  $('server-field').hidden = !bridge;
+  if (bridge) $('server-url').value = cfg?.server || '';
+  newKey = generateVaultKey();
+  $('new-key').textContent = newKey;
+  $('join-key').value = '';
+  $('device-name').value = guessDevice();
+  $('setup-error').textContent = message;
+  selectTab('new', { focus: false });
+  if (!window.isSecureContext || !crypto.subtle) {
+    $('setup-error').textContent =
+      `Encryption is blocked because this page isn't served over https (${location.host}). ` +
+      'Open your https://…workers.dev address or a cloudflared tunnel link instead.';
+    $('setup-go').disabled = true;
+    return;
+  }
+  checkServer();
+}
+
+async function finishSetup(keyOverride) {
+  const err = $('setup-error');
+  err.textContent = '';
+  const joining = keyOverride !== undefined || $('tab-join').getAttribute('aria-selected') === 'true';
+  let key = keyOverride || newKey;
+  if (joining && !keyOverride) {
+    const p = parsePairing($('join-key').value);
+    if (!p) {
+      err.textContent = 'Enter the vault key, or paste a pairing link.';
+      return;
+    }
+    key = p.key;
+    if (bridge && p.server && !setupServer()) $('server-url').value = p.server;
+  }
+  const server = setupServer();
+  if (bridge && !/^https:\/\/[^\s/]+/.test(server)) {
+    err.textContent = 'Enter your server URL, starting with https://';
+    return;
+  }
+  const device = $('device-name').value.trim() || guessDevice();
+
+  const go = $('setup-go');
+  go.disabled = true;
+  go.textContent = 'Unlocking…';
+  try {
+    const derived = await deriveVault(key);
+    const candidate = new VaultClient({ base: server, ...derived, device });
+    if (joining) {
+      if (!(await candidate.exists())) throw new Error('No vault with this key exists on this server. Check the key.');
+    } else {
+      await candidate.createVault();
+    }
+    cfg = { key: formatVaultKey(key), ...derived, device, ...(bridge ? { server } : {}) };
+    saveCfg();
+    cancelOffer();
+    await start();
+  } catch (e) {
+    err.textContent = e.code === 'server_full'
+      ? 'This server already has a vault. Use "Join a vault" with its key or QR code.'
+      : e.message;
+    if (e.code === 'server_full') checkServer();
+  } finally {
+    go.disabled = false;
+    go.textContent = 'Open vault';
+  }
+}
+
+function applyPairing(p, { submit = false } = {}) {
+  if (bridge && p.server) {
+    // A pairing code also names its server. Never switch servers behind the user's back.
+    const current = setupServer();
+    if (current && current !== p.server &&
+        !confirm(`This code is for ${new URL(p.server).host}. Use it instead of ${new URL(current).host}?`)) return;
+    $('server-url').value = p.server;
+  }
+  selectTab('join', { focus: false });
+  $('join-key').value = p.key;
+  if (submit) finishSetup();
+  else $('setup-go').focus();
+}
+
+/** "Show a code": this new device displays a one-time public key and waits for a connected device. */
+async function showLinkOffer() {
+  const server = setupServer();
+  if (bridge && !/^https:\/\/[^\s/]+/.test(server)) {
+    $('setup-error').textContent = 'Enter your server URL first.';
+    return;
+  }
+  cancelOffer();
+  const mine = await createLinkOffer();
+  offer = mine;
+  renderQr($('link-qr'), linkRequestUrl(bridge ? server : location.origin, mine.code));
+  $('link-code').textContent = await linkFingerprint(mine.code);
+  $('link-offer').hidden = false;
+  $('link-status').textContent = 'Waiting for a connected device to scan this…';
+  const deadline = Date.now() + 5 * 60 * 1000;
+  while (offer === mine && Date.now() < deadline) {
+    try {
+      const payload = await takeLink(server, mine);
+      if (payload && offer === mine) {
+        $('link-status').textContent = 'Received. Unlocking…';
+        await finishSetup(payload.key);
+        return;
+      }
+    } catch { /* keep waiting through network blips */ }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (offer === mine) {
+    $('link-status').textContent = 'This code expired.';
+    offer = null;
+  }
+}
+
+function cancelOffer() {
+  offer = null;
+  $('link-offer').hidden = true;
+}
+
+// App lifecycle
+
+async function start() {
+  client = new VaultClient({ base: apiBase(), secret: cfg.secret, aes: cfg.aes, device: cfg.device });
+  $('setup').hidden = true;
+  $('app').hidden = false;
+  clearClips();
+  rev = 0;
+  loaded = false;
+  render();
+  setStatus();
+  $('status').lastElementChild.textContent = 'Connecting';
+  connect();
+  await sync();
+  if (client) await handleIncoming();
+}
+
+function vaultGone(message) {
+  localStorage.removeItem(STORE);
+  cfg = null;
+  clearClips();
+  for (const d of ['settings', 'pair']) if ($(d).open) $(d).close();
+  showSetup(message);
+}
+
+/** Things handed to us from outside: Android shares/shortcuts, or the PWA share target. */
+async function handleIncoming() {
+  if (bridge) {
+    await window.onAndroidShare();
+    await window.onAndroidAction();
+    return;
+  }
+  // Shared from another app through the installed PWA. Any web page could open this URL,
+  // so the text only goes into the box: nothing is sent until the user presses Send.
+  const p = new URLSearchParams(location.search);
+  if (!p.has('share')) return;
+  history.replaceState(null, '', location.pathname);
+  const text = [p.get('text'), p.get('url')].filter(Boolean).join('\n') || p.get('title');
+  if (!text) return;
+  const input = $('input');
+  input.value = text;
+  input.dispatchEvent(new Event('input'));
+  input.focus();
+  toast('Shared text is in the box. Press Send to add it.');
+}
+
+window.onAndroidShare = async () => {
+  if (!client || !bridge) return;
+  const raw = bridge.takeShare();
+  if (!raw) return;
+  let sent = 0;
+  for (const s of JSON.parse(raw)) {
+    const ok = s.kind === 'text'
+      ? await sendText(s.text, { once: false })
+      : await sendBytes(s.name, s.mime, fromB64(s.data));
+    if (ok) sent++;
+  }
+  if (sent) toast(sent === 1 ? 'Sent to your vault' : `${sent} items sent to your vault`);
+};
+
+window.onAndroidAction = async () => {
+  if (!client || !bridge?.takeAction) return;
+  const action = bridge.takeAction();
+  if (action === 'send-clipboard') await sendClipboard();
+  if (action === 'copy-latest') {
+    await (syncing || Promise.resolve());
+    const latest = [...clips.values()]
+      .filter((c) => !c.error && c.header.kind === 'text')
+      .sort((a, b) => b.created - a.created)[0];
+    if (!latest) return toast('No text clips yet');
+    await copyClip(latest);
+  }
+};
+
+// Settings
+
+async function openSettings() {
+  $('set-device').value = cfg.device;
+  $('set-server-field').hidden = !bridge;
+  $('set-server').value = cfg.server || '';
+  $('set-key').textContent = cfg.key;
+  $('set-key').classList.add('blurred');
+  $('stats').replaceChildren();
+  $('limits-note').textContent = '';
+  $('settings').showModal();
+  try {
+    const info = await client.vaultInfo();
+    $('stats').replaceChildren(
+      h('div', {}, h('dt', {}, 'Clips'), h('dd', {}, `${info.clips} of ${info.limits.maxClips}`)),
+      h('div', {}, h('dt', {}, 'Storage'), h('dd', {}, `${fmtSize(info.bytes)} of ${fmtSize(info.limits.maxBytes)}`)),
+      h('div', {}, h('dt', {}, 'Online now'), h('dd', {}, String(info.devices))),
+    );
+    $('limits-note').textContent =
+      `Clips are deleted after ${info.limits.ttlDays} days unless pinned. Files up to ${fmtSize(info.limits.maxFile)}.`;
+  } catch { /* stats are optional */ }
+}
+
+// Wiring
+
+function wire() {
+  if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('mod-key').textContent = '⌘';
+
+  $('tab-new').addEventListener('click', () => selectTab('new'));
+  $('tab-join').addEventListener('click', () => selectTab('join'));
+  $('regen-key').addEventListener('click', () => {
+    newKey = generateVaultKey();
+    $('new-key').textContent = newKey;
+  });
+  $('copy-new-key').addEventListener('click', (e) => copyText(newKey, e.currentTarget));
+  $('setup-go').addEventListener('click', () => finishSetup());
+  $('join-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') finishSetup(); });
+  $('server-url').addEventListener('change', checkServer);
+  $('scan').addEventListener('click', () => openScanner((text) => {
+    const p = parsePairing(text);
+    if (!p) return false;
+    applyPairing(p, { submit: true });
+    return true;
+  }));
+  $('show-link').addEventListener('click', showLinkOffer);
+  $('link-cancel').addEventListener('click', cancelOffer);
+
+  const input = $('input');
+  const autosize = () => {
+    input.style.height = 'auto';
+    input.style.height = `${input.scrollHeight}px`;
+  };
+  input.addEventListener('input', autosize);
+  const submit = async () => {
+    const text = input.value;
+    // Only clear the box if it still holds what we sent: the user may have typed on meanwhile.
+    if ((await sendText(text)) && input.value === text) {
+      input.value = '';
+      autosize();
+    }
+  };
+  $('send').addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      submit();
+    }
+  });
+  $('send-clipboard').addEventListener('click', sendClipboard);
+  $('attach').addEventListener('change', async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    await sendFiles(files);
+  });
+  $('search').addEventListener('input', (e) => {
+    query = e.target.value;
+    render();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !$('app').hidden && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+      e.preventDefault();
+      $('search').hidden = false;
+      $('search').focus();
+    }
+  });
+
+  // Paste files anywhere; paste text outside the box lands in the box.
+  document.addEventListener('paste', async (e) => {
+    if ($('app').hidden || document.querySelector('dialog[open]')) return;
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) {
+      e.preventDefault();
+      await sendFiles(files);
+      return;
+    }
+    if (e.target !== input && !(e.target instanceof HTMLInputElement)) {
+      const text = e.clipboardData?.getData('text/plain');
+      if (text) {
+        e.preventDefault();
+        input.value = text;
+        autosize();
+        input.focus();
+      }
+    }
+  });
+
+  // Drag and drop files onto the page.
+  let dragDepth = 0;
+  window.addEventListener('dragenter', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    dragDepth++;
+    $('composer').classList.add('dragging');
+  });
+  window.addEventListener('dragleave', () => {
+    if (--dragDepth <= 0) {
+      dragDepth = 0;
+      $('composer').classList.remove('dragging');
+    }
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    $('composer').classList.remove('dragging');
+    if ($('app').hidden || !e.dataTransfer?.files.length) return;
+    await sendFiles(e.dataTransfer.files);
+  });
+
+  // Pairing
+  $('open-pair').addEventListener('click', openPair);
+  $('copy-pair-link').addEventListener('click', (e) => copyText(pairingLink(publicBase(), cfg.key), e.currentTarget));
+  $('scan-new-device').addEventListener('click', () => {
+    $('pair').close();
+    openScanner((text) => {
+      const req = parseLinkRequest(text);
+      if (!req) return false;
+      answerLinkRequest(req.code);
+      return true;
+    });
+  });
+  $('scan-cancel').addEventListener('click', closeScanner);
+  $('scanner').addEventListener('close', closeScanner); // Esc
+
+  // Settings
+  $('open-settings').addEventListener('click', openSettings);
+  $('set-device').addEventListener('change', (e) => {
+    cfg.device = e.target.value.trim() || guessDevice();
+    client.device = cfg.device;
+    saveCfg();
+  });
+  $('set-server').addEventListener('change', (e) => {
+    const server = e.target.value.trim().replace(/\/+$/, '');
+    if (!/^https:\/\/[^\s/]+/.test(server)) {
+      e.target.value = cfg.server;
+      return toast('The server address must start with https://');
+    }
+    cfg.server = server;
+    saveCfg();
+    disconnect();
+    start();
+  });
+  $('set-key').addEventListener('click', (e) => e.currentTarget.classList.toggle('blurred'));
+  $('copy-key').addEventListener('click', (e) => copyText(cfg.key, e.currentTarget));
+  $('wipe').addEventListener('click', async () => {
+    if (!confirm('Delete every clip in this vault, on all devices?')) return;
+    try {
+      await client.wipe();
+      clearClips();
+      render();
+      $('settings').close();
+      toast('All clips deleted');
+    } catch (e) {
+      toast(`Failed: ${e.message}`);
+    }
+  });
+  $('logout').addEventListener('click', () => {
+    if (!confirm('Disconnect this device? You will need the vault key or a QR code to reconnect.')) return;
+    vaultGone('');
+  });
+  $('destroy').addEventListener('click', async () => {
+    if (!confirm('Delete the vault and all its clips for every device? This cannot be undone.')) return;
+    try {
+      await client.deleteVault();
+      vaultGone('Vault deleted.');
+    } catch (e) {
+      toast(`Failed: ${e.message}`);
+    }
+  });
+
+  // Stay current when the app comes back to the foreground; go quiet in the background.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return disconnect();
+    if (client) {
+      connect();
+      sync();
+    }
+  });
+  window.addEventListener('online', () => {
+    if (!client) return;
+    connect();
+    sync();
+  });
+
+  // Refresh "3m ago" labels.
+  setInterval(() => {
+    for (const t of document.querySelectorAll('.clip-meta time')) t.textContent = ago(Date.parse(t.getAttribute('datetime')));
+  }, 30_000);
+}
+
+// Boot
+
+// Opened from a QR code or link? Take what's in the fragment and scrub it from the address bar.
+const incomingKey = /(?:^#|&)k=/.test(location.hash) ? parsePairing(location.href) : null;
+const incomingLink = /(?:^#|&)link=/.test(location.hash) ? parseLinkRequest(location.href) : null;
+if (incomingKey || incomingLink) history.replaceState(null, '', location.pathname + location.search);
+
+wire();
+if (cfg) {
+  start()
+    .then(async () => {
+      if (incomingKey && normalizeVaultKey(incomingKey.key) !== normalizeVaultKey(cfg.key)) {
+        toast('This device is already connected to a different vault.');
+      }
+      if (incomingLink) await answerLinkRequest(incomingLink.code);
+    })
+    .catch(() => showSetup());
+} else {
+  showSetup();
+  if (incomingKey) applyPairing(incomingKey);
+  if (incomingLink) toast('Open this on a device that is already connected to your vault.');
+}
+
+if ('serviceWorker' in navigator && !bridge && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

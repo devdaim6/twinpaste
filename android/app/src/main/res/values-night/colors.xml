@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#161614</color>
+    <color name="accent">#5FBF98</color>
+    <bool name="light_bars">false</bool>
+</resources>

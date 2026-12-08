@@ -1,0 +1,377 @@
+// End-to-end tests: real Worker + Durable Objects (via wrangler dev), real crypto, real client.
+//
+//   npm test                    starts a throwaway local server, runs everything, stops it
+//   npm test -- https://host    runs against a server you already have running
+//                               (needs MAX_VAULTS >= 2 and MIN_TTL_SECONDS=2 for every test to pass)
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  generateVaultKey, deriveVault, importAesKey, encryptClip, encryptChunk, decryptChunk, createLinkOffer, linkFingerprint,
+} from '../../web/crypto.js';
+import {
+  VaultClient, ApiError, serverInfo, takeLink, parsePairing, parseLinkRequest, pairingLink, linkRequestUrl,
+  CHUNK_BYTES, MAX_FILE_BYTES,
+} from '../../web/vault-client.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+let BASE = process.argv[2];
+let server = null;
+let stateDir = null;
+
+async function startServer() {
+  const port = 8800 + Math.floor(Math.random() * 100);
+  stateDir = mkdtempSync(join(tmpdir(), 'twinpaste-test-'));
+  server = spawn(
+    'npx',
+    ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', stateDir,
+      '--var', 'MAX_VAULTS:2', '--var', 'MIN_TTL_SECONDS:2', '--log-level', 'warn'],
+    { cwd: join(here, '..'), stdio: ['ignore', 'ignore', 'inherit'], detached: true }
+  );
+  BASE = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(`${BASE}/api/health`)).ok) return;
+    } catch { /* not up yet */ }
+    await sleep(500);
+  }
+  throw new Error('wrangler dev did not start');
+}
+
+function stopServer() {
+  if (server) {
+    try { process.kill(-server.pid, 'SIGTERM'); } catch { /* already gone */ }
+  }
+  if (stateDir) rmSync(stateDir, { recursive: true, force: true });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let passed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log('  ✓', name);
+  } catch (e) {
+    console.log('  ✗', name);
+    throw e;
+  }
+}
+
+async function rejectsWith(promise, code) {
+  try {
+    await promise;
+  } catch (e) {
+    assert.ok(e instanceof ApiError, `expected ApiError, got ${e}`);
+    assert.equal(e.code, code, `expected code ${code}, got ${e.code} (${e.message})`);
+    return e;
+  }
+  assert.fail(`expected rejection with code ${code}`);
+}
+
+async function raw(secret, path, init = {}) {
+  const headers = { ...(init.headers || {}) };
+  if (secret) headers.Authorization = `Vault ${secret}`;
+  return fetch(BASE + path, { ...init, headers });
+}
+
+const postJson = (secret, body) =>
+  raw(secret, '/api/clips', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+async function main() {
+  if (!BASE) await startServer();
+  console.log(`Twinpaste e2e against ${BASE}\n`);
+
+  const keyA = generateVaultKey();
+  const credsA = await deriveVault(keyA);
+  // The second device types the key sloppily: lowercase, spaces, O for 0.
+  const credsA2 = await deriveVault(keyA.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o'));
+  const aes = await importAesKey(credsA.aes);
+  const laptop = new VaultClient({ base: BASE, ...credsA, device: 'Laptop' });
+  const phone = new VaultClient({ base: BASE, ...credsA2, device: 'Phone' });
+  const other = new VaultClient({ base: BASE, ...(await deriveVault(generateVaultKey())), device: 'Other' });
+  const third = new VaultClient({ base: BASE, ...(await deriveVault(generateVaultKey())), device: 'Third' });
+
+  await test('a fresh server is unclaimed and reports its limits', async () => {
+    const info = await serverInfo(BASE);
+    assert.equal(info.claimed, false);
+    assert.equal(info.canCreate, true);
+    assert.equal(info.limits.maxFile, MAX_FILE_BYTES);
+    assert.equal(info.limits.chunk, CHUNK_BYTES);
+  });
+
+  await test('requests without a valid credential are refused', async () => {
+    assert.equal((await raw(null, '/api/clips')).status, 401);
+    assert.equal((await raw('too-short', '/api/clips')).status, 401);
+  });
+
+  await test('a key that was never set up is reported as no_vault', async () => {
+    assert.equal(await laptop.exists(), false);
+    await rejectsWith(laptop.list(), 'no_vault');
+  });
+
+  await test('creating a vault claims the server; creating it again is a no-op', async () => {
+    assert.equal((await laptop.createVault()).created, true);
+    assert.equal((await phone.createVault()).created, false); // same key, so same vault
+    assert.equal((await serverInfo(BASE)).claimed, true);
+  });
+
+  await test('once MAX_VAULTS is reached, nobody else can create a vault', async () => {
+    await other.createVault(); // the test server allows 2
+    await rejectsWith(third.createVault(), 'server_full');
+    assert.equal((await serverInfo(BASE)).canCreate, false);
+  });
+
+  const secret = `hunter2 ✓ ${Date.now()}`;
+  let textClip;
+  await test('text sent from one device is decrypted on the other', async () => {
+    textClip = await laptop.sendText(secret);
+    const { clips } = await phone.list();
+    const got = clips.find((c) => c.id === textClip.id);
+    assert.equal(got.header.text, secret);
+    assert.equal(got.header.from, 'Laptop');
+  });
+
+  await test('the server only ever sees ciphertext', async () => {
+    const body = await (await raw(credsA.secret, '/api/clips?rev=0')).text();
+    assert.ok(!body.includes('hunter2'));
+  });
+
+  await test('rev-based sync returns only what changed', async () => {
+    const first = await phone.list();
+    const again = await phone.list(first.rev);
+    assert.equal(again.clips.length, 0);
+    assert.equal(again.index.size, first.index.size);
+    await laptop.sendText('newer');
+    const later = await phone.list(first.rev);
+    assert.deepEqual(later.clips.map((c) => c.header.text), ['newer']);
+  });
+
+  await test('other vaults see nothing and cannot delete our clips', async () => {
+    assert.equal((await other.list()).clips.length, 0);
+    await other.remove(textClip.id);
+    assert.ok((await phone.list()).index.has(textClip.id));
+  });
+
+  const big = new Uint8Array(3.5 * CHUNK_BYTES);
+  for (let i = 0; i < big.length; i += 65536) crypto.getRandomValues(big.subarray(i, i + 65536));
+  let fileClip;
+  await test('a 3.5 MB file uploads in encrypted chunks and downloads intact', async () => {
+    let progress = 0;
+    fileClip = await laptop.sendFile({ name: 'photo.bin', mime: 'application/octet-stream', bytes: big }, {
+      onProgress: (p) => { progress = p; },
+    });
+    assert.equal(progress, 1);
+    const got = (await phone.list()).clips.find((c) => c.id === fileClip.id);
+    assert.equal(got.header.chunks, 4);
+    assert.equal(got.header.size, big.length);
+    assert.deepEqual(await phone.download(got), big);
+  });
+
+  await test('chunks are bound to their position: moving one fails to decrypt', async () => {
+    const res = await raw(credsA.secret, `/api/blobs/${fileClip.id}/1`);
+    const chunk1 = new Uint8Array(await res.arrayBuffer());
+    await assert.rejects(decryptChunk(aes, fileClip.id, 0, 4, chunk1));
+    await assert.rejects(decryptChunk(aes, fileClip.id, 1, 5, chunk1));
+    assert.equal((await decryptChunk(aes, fileClip.id, 1, 4, chunk1)).length, CHUNK_BYTES);
+  });
+
+  await test('a clip cannot be published before all its chunks arrive', async () => {
+    const id = crypto.randomUUID();
+    const sealed = await encryptChunk(aes, id, 0, 2, new Uint8Array(100));
+    assert.equal((await raw(credsA.secret, `/api/blobs/${id}/0`, { method: 'PUT', body: sealed })).status, 200);
+    const ct = await encryptClip(aes, id, { v: 1, kind: 'file', name: 'x', mime: 'x/x', size: 200, chunks: 2 });
+    const res = await postJson(credsA.secret, { id, ct, chunks: 2 });
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).code, 'incomplete');
+    await raw(credsA.secret, `/api/blobs/${id}`, { method: 'DELETE' });
+  });
+
+  await test('oversized chunks, envelopes and files are refused', async () => {
+    const id = crypto.randomUUID();
+    const tooBig = new Uint8Array(CHUNK_BYTES + 1000);
+    assert.equal((await raw(credsA.secret, `/api/blobs/${id}/0`, { method: 'PUT', body: tooBig })).status, 413);
+    assert.equal((await postJson(credsA.secret, { ct: 'A'.repeat(1_500_000) })).status, 413);
+    await rejectsWith(laptop.sendFile({ name: 'huge', bytes: new Uint8Array(MAX_FILE_BYTES + 1) }), 'too_large');
+  });
+
+  await test('a header moved onto another clip id fails to decrypt', async () => {
+    const victimId = crypto.randomUUID();
+    const ct = await encryptClip(aes, victimId, { v: 1, kind: 'text', text: 'original', from: 'Laptop' });
+    const moved = await (await postJson(credsA.secret, { id: crypto.randomUUID(), ct })).json();
+    const got = (await phone.list()).clips.find((c) => c.id === moved.id);
+    assert.equal(got.error, true);
+    assert.equal(got.header, null);
+    await laptop.remove(moved.id);
+  });
+
+  await test('received file names and types are sanitized', async () => {
+    const c = await laptop.post({ kind: 'file', name: '../../etc/pass\u0000wd', mime: 'text/html;<script>', size: 1, chunks: 1 }, {});
+    // (published without chunks on purpose: only the header matters here)
+    const got = (await phone.list()).clips.find((x) => x.id === c.id);
+    assert.ok(!/[\\/\u0000]/.test(got.header.name), got.header.name);
+    assert.equal(got.header.mime, 'application/octet-stream');
+    await laptop.remove(c.id);
+  });
+
+  await test('pinning shows up on every device', async () => {
+    const r = await phone.pin(textClip.id, true);
+    assert.equal(r.pinned, true);
+    assert.equal((await laptop.list()).index.get(textClip.id).pinned, true);
+    await laptop.pin(textClip.id, false);
+    assert.equal((await phone.list()).index.get(textClip.id).pinned, false);
+  });
+
+  await test('clips expire on time; pinned clips do not', async () => {
+    const post = async (text) => {
+      const id = crypto.randomUUID();
+      const ct = await encryptClip(aes, id, { v: 1, kind: 'text', text, from: 'test' });
+      return (await (await postJson(credsA.secret, { id, ct, ttl: 2 })).json()).id;
+    };
+    const fleeting = await post('gone soon');
+    const kept = await post('kept');
+    await laptop.pin(kept, true);
+    await sleep(4500);
+    const { index } = await phone.list();
+    assert.equal(index.has(fleeting), false, 'expired clip should be gone');
+    assert.equal(index.has(kept), true, 'pinned clip should survive');
+    await laptop.remove(kept);
+  });
+
+  await test('one-time clips are flagged inside the encryption and expire within 10 minutes', async () => {
+    const c = await laptop.sendText('otp 123456', { once: true });
+    const got = (await phone.list()).clips.find((x) => x.id === c.id);
+    assert.equal(got.header.once, true);
+    assert.ok(got.expires - got.created <= 600_000 + 1000);
+    await phone.remove(c.id);
+  });
+
+  await test('very long text is sent as a .txt file', async () => {
+    const long = 'x'.repeat(1_200_000);
+    const c = await laptop.sendText(long);
+    assert.equal(c.header.kind, 'file');
+    assert.match(c.header.name, /\.txt$/);
+    const got = (await phone.list()).clips.find((x) => x.id === c.id);
+    assert.equal(new TextDecoder().decode(await phone.download(got)), long);
+    await laptop.remove(c.id);
+  });
+
+  await test('the WebSocket pushes a new rev the moment something changes', async () => {
+    const ws = phone.socket();
+    const messages = [];
+    ws.onmessage = (e) => messages.push(e.data);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = () => reject(new Error('socket failed to open'));
+    });
+    await sleep(300);
+    const before = messages.length;
+    const start = Date.now();
+    await laptop.sendText('live!');
+    while (messages.length === before && Date.now() - start < 3000) await sleep(20);
+    assert.ok(messages.length > before, 'no push received');
+    assert.ok(JSON.parse(messages.at(-1)).rev > 0);
+    ws.send('ping');
+    const t = Date.now();
+    while (!messages.includes('pong') && Date.now() - t < 2000) await sleep(20);
+    assert.ok(messages.includes('pong'), 'keep-alive not answered');
+    ws.close();
+  });
+
+  await test('the WebSocket refuses a bad credential', async () => {
+    const ws = new WebSocket(BASE.replace(/^http/, 'ws') + '/api/ws', ['twinpaste', 'x'.repeat(43)]);
+    const opened = await new Promise((resolve) => {
+      ws.onopen = () => resolve(true);
+      ws.onerror = () => resolve(false);
+      ws.onclose = () => resolve(false);
+    });
+    assert.equal(opened, false);
+  });
+
+  await test('a new device is linked by QR; the payload only opens for that device', async () => {
+    const offer = await createLinkOffer();
+    const url = linkRequestUrl(BASE, offer.code);
+    const fp = await linkFingerprint(offer.code);
+    assert.match(fp, /^\d{3} \d{3}$/);
+    assert.equal(await linkFingerprint(parseLinkRequest(url).code), fp, 'both screens show the same code');
+    assert.notEqual(await linkFingerprint((await createLinkOffer()).code), fp);
+    assert.equal(parseLinkRequest(url).code, offer.code);
+    assert.equal(await takeLink(BASE, offer), null); // nothing yet
+    await laptop.answerLink(parseLinkRequest(url).code, { key: keyA });
+    assert.equal((await takeLink(BASE, offer)).key, keyA);
+    assert.equal(await takeLink(BASE, offer), null, 'link messages are one-shot');
+    // Someone else holding a different private key can't open a message meant for this offer.
+    const intruder = await createLinkOffer();
+    await laptop.answerLink(offer.code, { key: keyA });
+    await assert.rejects(takeLink(BASE, { ...intruder, channel: offer.channel }));
+  });
+
+  await test('only devices in a vault can answer link requests', async () => {
+    const outsider = new VaultClient({ base: BASE, ...(await deriveVault(generateVaultKey())) });
+    const offer = await createLinkOffer();
+    await rejectsWith(outsider.answerLink(offer.code, { key: 'nope' }), 'no_vault');
+  });
+
+  await test('pairing links round-trip', () => {
+    const link = pairingLink('https://clip.example.dev/', keyA);
+    assert.equal(link, `https://clip.example.dev/#k=${keyA}`);
+    assert.deepEqual(parsePairing(link), { key: keyA, server: 'https://clip.example.dev' });
+    assert.equal(parsePairing(keyA.toLowerCase()).key, keyA);
+    assert.equal(parsePairing('hello'), null);
+  });
+
+  await test('keeps only the newest 100 clips per vault; pinned ones survive', async () => {
+    await laptop.wipe();
+    const keep = await laptop.sendText('pinned forever');
+    await laptop.pin(keep.id, true);
+    for (let i = 0; i < 105; i++) await laptop.sendText(`n${i}`);
+    const { clips, index } = await phone.list();
+    assert.equal(index.size, 100);
+    const texts = clips.map((c) => c.header.text);
+    assert.ok(texts.includes('pinned forever'));
+    assert.ok(texts.includes('n104'));
+    assert.ok(!texts.includes('n0'));
+  });
+
+  await test('vault stats', async () => {
+    const info = await laptop.vaultInfo();
+    assert.equal(info.clips, 100);
+    assert.equal(info.pinned, 1);
+    assert.ok(info.bytes > 0);
+  });
+
+  await test('CORS preflight allows the Android app', async () => {
+    const res = await fetch(`${BASE}/api/clips`, { method: 'OPTIONS' });
+    assert.equal(res.status, 204);
+    assert.equal(res.headers.get('access-control-allow-origin'), '*');
+    assert.match(res.headers.get('access-control-allow-headers'), /Authorization/);
+  });
+
+  await test('wiping clears every clip for every device', async () => {
+    await phone.wipe();
+    assert.equal((await laptop.list()).index.size, 0);
+  });
+
+  await test('deleting the vault frees the server and disconnects devices', async () => {
+    const ws = phone.socket();
+    await new Promise((r) => { ws.onopen = r; });
+    const closed = new Promise((r) => { ws.onclose = (e) => r(e.code); });
+    await laptop.deleteVault();
+    assert.equal(await closed, 4001);
+    await rejectsWith(phone.list(), 'no_vault');
+    assert.equal((await serverInfo(BASE)).canCreate, true);
+  });
+
+  console.log(`\n${passed} passed`);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(stopServer);
