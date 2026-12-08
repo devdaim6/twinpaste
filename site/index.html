@@ -20,7 +20,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#101011" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#121a2b" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
   <link rel="icon" href="img/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
@@ -71,17 +71,21 @@
       --grid-gap: var(--s3);
       --nav-h: 56px;
 
+      /* Tri-colour scheme: midnight navy (text, dark mode), pine green (brand, actions), warm coral (small highlights) */
       --bg: #ffffff;
-      --stage: #f5f5f7;
+      --stage: #f4f6f9;
       --surface: #ffffff;
-      --text: #1d1d1f;
-      --text-2: #6e6e73;
-      --line: rgb(0 0 0 / 9%);
+      --text: #1e2a44;
+      --text-2: #5b667a;
+      --line: rgb(30 42 68 / 10%);
       --accent: #1f6b52;
-      --btn: #1d1d1f;
+      --btn: #1f6b52;
       --btn-ink: #ffffff;
-      --btn-hover: #3a3a3c;
-      --tint: #edf3ef;
+      --btn-hover: #185a45;
+      --tint: #e8f2ed;
+      --warm: #b5482a;
+      --warm-tint: #fdeee8;
+      --bezel: #1e2a44;
       --nav-bg: rgb(255 255 255 / 80%);
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, Roboto, sans-serif;
       --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -96,9 +100,10 @@
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #101011; --stage: #18181a; --surface: #1c1c1e; --text: #f5f5f7; --text-2: #a1a1a6;
-        --line: rgb(255 255 255 / 11%); --accent: #5fbf98; --btn: #f5f5f7; --btn-ink: #1d1d1f;
-        --btn-hover: #d2d2d7; --tint: #1d2a24; --nav-bg: rgb(16 16 17 / 78%);
+        --bg: #121a2b; --stage: #18223a; --surface: #1d2840; --text: #e8ecf4; --text-2: #a7b0c2;
+        --line: rgb(232 236 244 / 10%); --accent: #6cc9a1; --btn: #6cc9a1; --btn-ink: #0d2a1f;
+        --btn-hover: #82d3b0; --tint: #1c3332; --warm: #f2957b; --warm-tint: #2e2430; --bezel: #2c3a5a;
+        --nav-bg: rgb(18 26 43 / 80%);
       }
     }
 
@@ -138,7 +143,7 @@
     .btn.primary:hover { background: var(--btn-hover); }
     .btn.small { min-height: 40px; padding: 0 var(--s4); font-size: 15px; }
     .nav .btn { min-height: 36px; padding: 0 var(--s3); font-size: 15px; }
-    .gh .icon { width: 16px; height: 16px; }
+    .gh .icon { width: 16px; height: 16px; color: var(--warm); }
     .stars { font-variant-numeric: tabular-nums; padding-left: var(--s2); border-left: 1px solid var(--line); color: var(--text-2); }
 
     /* Shared type */
@@ -173,12 +178,12 @@
       border: 1px solid var(--line); box-shadow: 0 32px 64px -24px rgb(0 0 0 / 18%); }
     .window .chrome { display: flex; gap: var(--s2); padding: var(--s3) var(--s4); background: #fff; border-bottom: 1px solid rgb(0 0 0 / 7%); }
     .window .chrome i { width: 12px; height: 12px; border-radius: 50%; background: #dcdcdf; }
-    .phone { margin: 0 auto; width: min(280px, 76%); border: 8px solid #1d1d1f; border-bottom: 0; border-radius: 36px 36px 0 0;
+    .phone { margin: 0 auto; width: min(280px, 76%); border: 8px solid var(--bezel); border-bottom: 0; border-radius: 36px 36px 0 0;
       overflow: hidden; background: #f7f4ee; box-shadow: 0 32px 64px -16px rgb(0 0 0 / 30%); }
     @media (min-width: 640px) {
       .stage-inner { padding-block: var(--s12); }
       .window { display: block; width: 86%; }
-      .phone { position: absolute; right: 0; bottom: var(--s8); width: 28%; border-bottom: 8px solid #1d1d1f; border-radius: 36px; }
+      .phone { position: absolute; right: 0; bottom: var(--s8); width: 28%; border-bottom: 8px solid var(--bezel); border-radius: 36px; }
     }
     @media (min-width: 1024px) {
       .stage-inner { padding-block: var(--s16); }
@@ -247,7 +252,7 @@
     .steps li { counter-increment: step; display: grid; grid-template-columns: var(--s10) 1fr; gap: var(--s2); color: var(--text-2); }
     .steps li::before {
       content: counter(step); display: grid; place-items: center; width: 28px; height: 28px;
-      border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; font: 13px var(--mono); color: var(--text);
+      border: 1px solid var(--warm); border-bottom-width: 2px; border-radius: 6px; font: 13px var(--mono); color: var(--warm); background: var(--warm-tint);
     }
     .steps strong { display: block; color: var(--text); font-weight: 600; }
     .cta-row { text-align: center; }
@@ -268,7 +273,7 @@
     .release .meta { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; margin-top: var(--s1); }
     .release .meta a { color: var(--text-2); }
     .release .btn { width: 100%; }
-    .tag { font-size: 12px; line-height: 16px; font-weight: 500; padding: var(--s1) var(--s3); border-radius: 999px; background: var(--tint); color: var(--accent); }
+    .tag { font-size: 12px; line-height: 16px; font-weight: 500; padding: var(--s1) var(--s3); border-radius: 999px; background: var(--warm-tint); color: var(--warm); }
     .skeleton { height: 16px; border-radius: 4px; background: var(--stage); }
     .skeleton.w1 { width: 120px; margin-bottom: var(--s2); } .skeleton.w2 { width: 220px; max-width: 100%; height: 12px; }
     .release-note { color: var(--text-2); font-size: 15px; padding: var(--s6); margin: 0; text-align: center; }
