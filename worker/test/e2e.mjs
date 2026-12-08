@@ -29,7 +29,7 @@ async function startServer() {
     'npx',
     ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', stateDir,
       '--var', 'MAX_VAULTS:2', '--var', 'MIN_TTL_SECONDS:2', '--log-level', 'warn'],
-    { cwd: join(here, '..'), stdio: ['ignore', 'ignore', 'inherit'], detached: true }
+    { cwd: join(here, '..', '..'), stdio: ['ignore', 'ignore', 'inherit'], detached: true }
   );
   BASE = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 120; i++) {

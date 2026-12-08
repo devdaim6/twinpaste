@@ -1,10 +1,9 @@
 name = "clipvault"
-main = "src/index.js"
+main = "worker/src/index.js"
 compatibility_date = "2025-09-01"
 
-# The web app (../web) is served from the same Worker, so one deploy = one URL.
 [assets]
-directory = "../web"
+directory = "web"
 binding = "ASSETS"
 
 # All storage lives in SQLite-backed Durable Objects (free plan): one per vault,

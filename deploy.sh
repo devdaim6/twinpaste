@@ -2,7 +2,7 @@
 # Deploy ClipVault to your Cloudflare account (free plan is enough).
 # Safe to run again: it updates the existing deployment and keeps your data.
 set -euo pipefail
-cd "$(dirname "$0")/worker"
+cd "$(dirname "$0")"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "ClipVault needs Node.js 22 or newer: https://nodejs.org" >&2
