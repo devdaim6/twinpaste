@@ -283,6 +283,11 @@
     .hero-band { position: relative; background: var(--band); color: #fff; overflow: hidden; isolation: isolate; }
     .hero-band::after { content: ""; position: absolute; z-index: -1; left: -20%; right: -20%; bottom: -1px; height: clamp(56px, 9vw, 140px);
       background: var(--bg); border-radius: 50% 50% 0 0 / 100% 100% 0 0; }
+    .hero-band::before { content: ""; position: absolute; inset: 0; z-index: -2; pointer-events: none;
+      background: radial-gradient(640px 360px at 50% 0%, rgb(108 201 161 / 16%), transparent 70%),
+                  radial-gradient(rgb(255 255 255 / 13%) 1px, transparent 1.2px) 0 0 / 24px 24px;
+      -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 45%, transparent 100%);
+              mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 45%, transparent 100%); }
     .hero-band .hero h1 { color: #fff; }
     .hero-band .lede { color: var(--band-text); }
     .hero-band .btn { border-color: rgb(255 255 255 / 28%); background: transparent; color: #fff; }
@@ -358,7 +363,11 @@
 
     /* Feature grid: 1 column, then 2, then 3. Six cells, no empty slots at any size. */
     .bento { display: grid; grid-template-columns: 1fr; gap: var(--grid-gap); }
-    .cell { background: var(--stage); border-radius: 24px; padding: var(--card); display: flex; flex-direction: column; overflow: hidden; }
+    .cell { position: relative; isolation: isolate; border: 1px solid var(--line); background: var(--stage); border-radius: 24px; padding: var(--card); display: flex; flex-direction: column; overflow: hidden; }
+    .cell::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0;
+      background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 0%), rgb(108 201 161 / 14%), transparent 65%);
+      transition: opacity 300ms var(--ease); }
+    .cell:hover::before { opacity: 1; }
     .cell p { color: var(--text-2); margin: 0; font-size: 16px; line-height: 1.5; }
     .cell .icon { width: 28px; height: 28px; color: var(--accent); margin-bottom: var(--s5); flex: none; }
     .shot { margin: var(--s6) calc(-1 * var(--card)) calc(-1 * var(--card)); margin-top: auto; padding-top: var(--s6); }
@@ -374,9 +383,9 @@
     }
     @media (min-width: 1024px) {
       .bento { grid-template-columns: repeat(3, 1fr); }
-      .qr { grid-column: 3; grid-row: 1 / span 2; }
-      .live { grid-column: 1 / span 2; }
-      .pin { grid-column: 2 / span 2; }
+      .live { grid-column: span 2; }
+      .qr { grid-column: 3; }
+      .pin { grid-column: 1 / -1; }
     }
 
     /* Security: points and the key diagram */
@@ -740,6 +749,15 @@ twinpaste watch --copy</pre>
       document.querySelectorAll('[data-gh]').forEach(function (a) { a.href = base + a.getAttribute('data-gh'); });
       var clone = document.querySelector('.clone');
       if (clone) clone.textContent = 'git clone ' + base + '.git';
+
+      // Feature cards: a soft light follows the pointer.
+      document.querySelectorAll('.cell').forEach(function (c) {
+        c.addEventListener('pointermove', function (e) {
+          var r = c.getBoundingClientRect();
+          c.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+          c.style.setProperty('--my', (e.clientY - r.top) + 'px');
+        });
+      });
 
       // Reveal sections as they scroll into view.
       var items = document.querySelectorAll('.reveal');
