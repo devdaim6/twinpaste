@@ -15,7 +15,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node test/desktop.test.mjs",
-    "dist": "electron-builder --publish never"
+    "dist": "electron-builder --publish never",
+    "predist": "node scripts/copy-web.mjs"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -29,7 +30,8 @@
       "preload.js",
       "setup.html",
       "setup-preload.js",
-      "icons/**"
+      "icons/**",
+      "web/**"
     ],
     "artifactName": "twinpaste-desktop-${version}-${os}-${arch}.${ext}",
     "linux": {

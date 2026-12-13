@@ -10,7 +10,9 @@ import qrcode from './vendor/qrcode.mjs';
 import {
   pendingUploads, heldFiles, localClips, tombstones, chunkStore, forgetChunks, keepChunksFor, clearTransfers,
 } from './transfers.js';
-import { Direct, DirectError, toWire, validTextClip, LOCAL_TTL_MS, LOCAL_SHARE_MAX } from './direct.js';
+import {
+  Direct, DirectError, toWire, cleanTextClip, cleanGone, LOCAL_TTL_MS, LOCAL_SHARE_MAX, LOCAL_KEEP_MAX,
+} from './direct.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'twinpaste';
@@ -22,6 +24,10 @@ const PING_MS = 25_000;
 const bridge = window.AndroidBridge || null;
 // Present only inside the desktop tray app (see desktop/preload.js).
 const desktop = window.TwinpasteDesktop || null;
+// The desktop app bundles this page (it never runs code from the server) and tells it
+// which server to talk to.
+const fixedServer = typeof desktop?.server === 'string' && /^https?:\/\//.test(desktop.server)
+  ? desktop.server.replace(/\/+$/, '') : null;
 
 let cfg = loadCfg(); // { key, aes, secret, device, server? }
 let client = null;
@@ -66,12 +72,12 @@ function saveCfg() {
 
 /** Where the API lives: same origin on the web, the configured server inside the Android app. */
 function apiBase() {
-  return bridge ? (cfg?.server || '') : '';
+  return bridge ? (cfg?.server || '') : (fixedServer || '');
 }
 
 /** The address other devices should open (used in pairing QR codes). */
 function publicBase() {
-  return bridge ? cfg?.server || '' : location.origin;
+  return bridge ? cfg?.server || '' : (fixedServer || location.origin);
 }
 
 // Sync
@@ -245,11 +251,13 @@ function addLocal(clip, bytes) {
 /** Tell the desktop tray app about new text clips from other devices (it may put them on the clipboard). */
 function announce(ids) {
   if (!desktop) return;
-  for (const id of ids) {
-    const c = clips.get(id);
-    if (!c || c.error || c.header.kind !== 'text' || c.header.from === cfg?.device) continue;
-    desktop.incoming({ id, text: c.header.text, from: c.header.from || '', once: !!c.header.once });
-  }
+  // Only something sent just now, and only the newest: catching up on a day of clips
+  // shouldn't flood the clipboard and notifications.
+  const recent = Date.now() - 60_000;
+  const c = ids.map((id) => clips.get(id))
+    .filter((x) => x && !x.error && x.header.kind === 'text' && x.header.from !== cfg?.device && x.created > recent)
+    .sort((a, b) => b.created - a.created)[0];
+  if (c) desktop.incoming({ id: c.id, text: c.header.text, from: c.header.from || '', once: !!c.header.once });
 }
 
 // The desktop app calls these when you copy something, or press its shortcuts.
@@ -303,7 +311,7 @@ async function sendTextDirect(text, once) {
   clips.set(c.id, c);
   render();
   await keepLocal(c);
-  await direct?.post('*', { t: 'clips', items: [toWire(c)] });
+  await direct?.share('*', [toWire(c)]);
   if (!direct?.online) toast('Saved here. It reaches your other devices when one has Twinpaste open at the same time.');
   return true;
 }
@@ -328,53 +336,68 @@ async function loadLocal() {
       continue;
     }
     try {
-      const header = await decryptClip(key, r.id, r.ct);
-      if (validTextClip({ ...r, header })) clips.set(r.id, { ...r, header, error: false, local: true });
+      const c = cleanTextClip({ ...r, header: await decryptClip(key, r.id, r.ct) }, now);
+      if (c) clips.set(c.id, { ...c, error: false, local: true });
+      else localClips.remove(r.id); // stored by an older version without these checks
     } catch { /* not readable with this key: skip */ }
+  }
+  trimLocal();
+}
+
+/** Keep at most LOCAL_KEEP_MAX device-to-device clips: drop the oldest unpinned ones first. */
+function trimLocal() {
+  const local = [...clips.values()].filter((c) => c.local).sort((a, b) => (a.pinned - b.pinned) || (a.created - b.created));
+  for (const c of local.slice(0, Math.max(0, local.length - LOCAL_KEEP_MAX))) {
+    dropClip(c.id);
+    localClips.remove(c.id);
   }
 }
 
+const syncAnswered = new Map(); // peer -> when we last sent it our history
+
 /** Messages from other online devices: new clips, deletes, and "catch me up". */
 async function onDirectMessage(from, m) {
+  const now = Date.now();
   if (m.t === 'sync') {
-    const now = Date.now();
+    // Answer each device at most every 30 seconds: catching up is cheap to ask for, not to answer.
+    if (now - (syncAnswered.get(from) || 0) < 30_000) return;
+    syncAnswered.set(from, now);
     const items = [...clips.values()]
       .filter((c) => c.local && (c.pinned || c.expires > now))
       .sort((a, b) => b.created - a.created)
       .slice(0, LOCAL_SHARE_MAX)
       .map(toWire);
-    return direct.post(from, { t: 'clips', items, gone: [...gone].map(([id, until]) => [id, until]) });
+    return direct.share(from, items, [...gone]);
   }
-  if (m.t === 'gone' || m.t === 'clips') {
-    for (const [id, until] of Array.isArray(m.gone) ? m.gone : []) forgetLocal(id, until, { tell: false });
-  }
-  if (m.t === 'gone' && typeof m.id === 'string') forgetLocal(m.id, Number(m.until) || Date.now() + LOCAL_TTL_MS, { tell: false });
+  const tombs = m.t === 'gone' ? cleanGone([[m.id, m.until]], now) : m.t === 'clips' ? cleanGone(m.gone, now) : [];
+  for (const [id, until] of tombs) forgetLocal(id, until, { tell: false });
   if (m.t !== 'clips' || !Array.isArray(m.items)) return render();
   const fresh = [];
   for (const raw of m.items.slice(0, LOCAL_SHARE_MAX)) {
-    const item = { ...raw, header: { ...raw?.header, direct: true } };
-    if (!validTextClip(item) || gone.has(item.id)) continue;
-    if (item.header.from !== undefined) item.header.from = String(item.header.from).slice(0, 60);
+    const item = cleanTextClip(raw, now);
+    if (!item || gone.has(item.id)) continue;
     const mine = clips.get(item.id);
     if (mine) {
-      if (!mine.local || (item.pinAt || 0) <= (mine.pinAt || 0)) continue;
-      Object.assign(mine, { pinned: !!item.pinned, pinAt: item.pinAt, expires: item.expires });
+      // A newer pin change wins, but it can never shorten a clip's life (no deleting by "expiring" it).
+      if (!mine.local || item.pinAt <= (mine.pinAt || 0)) continue;
+      Object.assign(mine, { pinned: item.pinned, pinAt: item.pinAt, expires: Math.max(mine.expires, item.expires) });
       await keepLocal(mine);
       continue;
     }
-    const c = { id: item.id, created: item.created, expires: item.expires, pinned: !!item.pinned, pinAt: item.pinAt || 0, header: item.header, error: false, local: true };
-    if (!c.pinned && c.expires <= Date.now()) continue;
-    clips.set(c.id, c);
-    fresh.push(c.id);
-    await keepLocal(c);
+    if (!item.pinned && item.expires <= now) continue;
+    clips.set(item.id, { ...item, error: false, local: true });
+    fresh.push(item.id);
+    await keepLocal(item);
   }
+  trimLocal();
   render(fresh);
   announce(fresh);
 }
 
 /** Delete a device-to-device clip here, remember it's gone, and (by default) tell the other devices. */
 function forgetLocal(id, until = Date.now() + LOCAL_TTL_MS, { tell = true } = {}) {
-  if (!gone.has(id)) {
+  // A tombstone can be extended but never shortened, so nobody can pre-empt a real delete.
+  if (!(gone.get(id) >= until)) {
     gone.set(id, until);
     tombstones.put({ id, until });
   }
@@ -522,13 +545,19 @@ function serveRequests() {
 }
 
 /** Fetch new small direct files right away while their sender is still online, so they're ready. */
+// Fetching small direct files ahead of time is a convenience, so it gets a budget: one
+// at a time and 50 MB per session. Anything past that waits for you to press Download.
+let prefetchBudget = 50 * 1024 * 1024;
+let prefetching = Promise.resolve();
+
 function prefetchDirect(ids) {
   if (!direct?.online) return;
   for (const id of ids) {
     const c = clips.get(id);
     if (c && !c.error && c.header.kind === 'file' && c.header.direct && !c.stored && !c.source && !c.header.once &&
-        c.header.size <= MAX_FILE_BYTES && !held.has(id)) {
-      getBlob(c, { wait: false }).catch(() => {});
+        c.header.size <= MAX_FILE_BYTES && c.header.size <= prefetchBudget && !held.has(id)) {
+      prefetchBudget -= c.header.size;
+      prefetching = prefetching.then(() => (clips.has(id) ? getBlob(c, { wait: false }) : null)).catch(() => {});
     }
   }
 }
@@ -866,7 +895,7 @@ async function togglePin(c) {
     c.pinAt = Date.now();
     if (!c.pinned) c.expires = Date.now() + LOCAL_TTL_MS;
     await keepLocal(c);
-    direct?.post('*', { t: 'clips', items: [toWire(c)] });
+    direct?.share('*', [toWire(c)]);
     return render();
   }
   try {
@@ -906,7 +935,15 @@ function render(freshIds = []) {
   const shown = all.filter((c) => matches(c, q));
   // The newest clip is the one you almost always want: it alone gets the accent.
   const newest = all.reduce((n, c) => (!n || c.created > n.created ? c : n), null);
-  $('clips').replaceChildren(...shown.map((c) => clipEl(c, freshIds.includes(c.id), c === newest)));
+  // One clip that can't be drawn (whatever another device sent) must never take the list down.
+  $('clips').replaceChildren(...shown.flatMap((c) => {
+    try {
+      return [clipEl(c, freshIds.includes(c.id), c === newest)];
+    } catch (e) {
+      console.warn('skipped a clip that could not be shown', e);
+      return [];
+    }
+  }));
   $('search').hidden = all.length < 4 && !query;
   $('no-match').hidden = !q || shown.length > 0;
 
@@ -1231,6 +1268,7 @@ function guessDevice() {
 }
 
 function setupServer() {
+  if (fixedServer) return fixedServer;
   if (!bridge) return '';
   return $('server-url').value.trim().replace(/\/+$/, '');
 }

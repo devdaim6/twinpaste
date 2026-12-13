@@ -10,13 +10,13 @@
 //   twinpaste list                      recent clips
 //   twinpaste watch [--copy]            print clips as they arrive; --copy puts text on this clipboard
 //   twinpaste logout
-import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, chmodSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, chmodSync, renameSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { deriveVault, encryptClip, decryptClip } from '../web/crypto.js';
 import { VaultClient, parsePairing, ONE_TIME_SECONDS } from '../web/vault-client.js';
-import { Direct, toWire, validTextClip, LOCAL_TTL_MS, LOCAL_SHARE_MAX } from '../web/direct.js';
+import { Direct, toWire, cleanTextClip, cleanGone, LOCAL_TTL_MS, LOCAL_SHARE_MAX, LOCAL_KEEP_MAX } from '../web/direct.js';
 
 const CONFIG_DIR = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'twinpaste');
 const CONFIG = join(CONFIG_DIR, 'config.json');
@@ -93,16 +93,17 @@ const from = (c) => (c.error ? '?' : printable(c.header.from || 'unknown'));
 async function readHistory(key) {
   const clips = new Map();
   const gone = new Map();
-  let raw = { clips: [], gone: [] };
-  try { raw = JSON.parse(readFileSync(HISTORY, 'utf8')); } catch { /* none yet */ }
+  let raw = {};
+  try { raw = JSON.parse(readFileSync(HISTORY, 'utf8')) || {}; } catch { /* none yet, or unreadable */ }
   const now = Date.now();
-  for (const [id, until] of raw.gone || []) if (until > now) gone.set(id, until);
-  for (const r of raw.clips || []) {
-    if ((!r.pinned && r.expires <= now) || gone.has(r.id)) continue;
+  for (const [id, until] of cleanGone(raw.gone, now)) gone.set(id, until);
+  for (const r of Array.isArray(raw.clips) ? raw.clips : []) {
+    if (!r || typeof r.id !== 'string' || typeof r.ct !== 'string' || gone.has(r.id)) continue;
     try {
-      const header = await decryptClip(key, r.id, r.ct);
-      const c = { ...r, header };
-      if (validTextClip(c)) clips.set(r.id, c);
+      const sealed = await decryptClip(key, r.id, r.ct);
+      // Current files seal the dates and pin state with the text; older ones kept them outside.
+      const c = cleanTextClip(sealed.header ? { id: r.id, ...sealed } : { ...r, header: sealed }, now);
+      if (c && (c.pinned || c.expires > now)) clips.set(c.id, c);
     } catch { /* sealed with another key */ }
   }
   return { clips, gone };
@@ -111,11 +112,15 @@ async function readHistory(key) {
 async function writeHistory(key, h) {
   const clips = [];
   for (const c of h.clips.values()) {
-    clips.push({ id: c.id, ct: await encryptClip(key, c.id, c.header), created: c.created, expires: c.expires, pinned: !!c.pinned, pinAt: c.pinAt || 0 });
+    const { header, created, expires, pinned, pinAt } = c;
+    clips.push({ id: c.id, ct: await encryptClip(key, c.id, { header, created, expires, pinned: !!pinned, pinAt: pinAt || 0 }) });
   }
   mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  writeFileSync(HISTORY, JSON.stringify({ clips, gone: [...h.gone] }), { mode: 0o600 });
-  chmodSync(HISTORY, 0o600);
+  chmodSync(CONFIG_DIR, 0o700);
+  // Write a temporary file and swap it in, so a crash never leaves half a history behind.
+  const tmp = `${HISTORY}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ v: 2, clips, gone: [...h.gone] }), { mode: 0o600 });
+  renameSync(tmp, HISTORY);
 }
 
 /**
@@ -133,14 +138,19 @@ async function openMesh(client, { onNew, onServer, keep = false } = {}) {
   let markReady;
   const ready = new Promise((resolve) => { markReady = resolve; setTimeout(resolve, 5000); });
 
+  const answered = new Map(); // peer -> when we last sent it our history
   const share = (to) => {
     const now = Date.now();
+    if (to !== '*') {
+      if (now - (answered.get(to) || 0) < 30_000) return null;
+      answered.set(to, now);
+    }
     const items = [...hist.clips.values()]
       .filter((c) => c.pinned || c.expires > now)
       .sort((a, b) => b.created - a.created)
       .slice(0, LOCAL_SHARE_MAX)
       .map(toWire);
-    return direct.post(to, { t: 'clips', items, gone: [...hist.gone] });
+    return direct.share(to, items, [...hist.gone]);
   };
 
   const direct = new Direct({
@@ -155,29 +165,48 @@ async function openMesh(client, { onNew, onServer, keep = false } = {}) {
     },
     onMessage: (peer, m) => {
       if (m.t === 'sync') return share(peer);
-      for (const [id, until] of Array.isArray(m.gone) ? m.gone : []) forget(id, until);
-      if (m.t === 'gone' && typeof m.id === 'string') forget(m.id, Number(m.until) || Date.now() + LOCAL_TTL_MS);
+      const now = Date.now();
+      let changed = false;
+      const tombs = m.t === 'gone' ? cleanGone([[m.id, m.until]], now) : m.t === 'clips' ? cleanGone(m.gone, now) : [];
+      for (const [id, until] of tombs) changed = forget(id, until) || changed;
       if (m.t === 'clips' && Array.isArray(m.items)) {
         replies.add(peer);
         for (const raw of m.items.slice(0, LOCAL_SHARE_MAX)) {
-          const c = { ...raw, header: { ...raw?.header, direct: true } };
-          if (!validTextClip(c) || hist.gone.has(c.id) || (!c.pinned && c.expires <= Date.now())) continue;
+          const c = cleanTextClip(raw, now);
+          if (!c || hist.gone.has(c.id) || (!c.pinned && c.expires <= now)) continue;
           const mine = hist.clips.get(c.id);
           if (mine) {
-            if ((c.pinAt || 0) > (mine.pinAt || 0)) Object.assign(mine, { pinned: !!c.pinned, pinAt: c.pinAt, expires: c.expires });
+            // A newer pin change wins, but never shortens a clip's life.
+            if (c.pinAt > (mine.pinAt || 0)) {
+              Object.assign(mine, { pinned: c.pinned, pinAt: c.pinAt, expires: Math.max(mine.expires, c.expires) });
+              changed = true;
+            }
             continue;
           }
-          hist.clips.set(c.id, { id: c.id, created: c.created, expires: c.expires, pinned: !!c.pinned, pinAt: c.pinAt || 0, header: c.header });
-          onNew?.(hist.clips.get(c.id));
+          hist.clips.set(c.id, c);
+          changed = true;
+          onNew?.(c);
         }
+        trim();
       }
-      save();
+      if (changed) save();
     },
   });
 
+  /** Remember a delete (a tombstone can be extended, never shortened). Returns whether anything changed. */
   function forget(id, until) {
-    if (!hist.gone.has(id)) hist.gone.set(id, until);
-    hist.clips.delete(id);
+    let changed = hist.clips.delete(id);
+    if (!(hist.gone.get(id) >= until)) {
+      hist.gone.set(id, until);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** Keep at most LOCAL_KEEP_MAX clips, dropping the oldest unpinned ones first. */
+  function trim() {
+    const all = [...hist.clips.values()].sort((a, b) => (a.pinned - b.pinned) || (a.created - b.created));
+    for (const c of all.slice(0, Math.max(0, all.length - LOCAL_KEEP_MAX))) hist.clips.delete(c.id);
   }
 
   const connect = (attempt = 0) => {

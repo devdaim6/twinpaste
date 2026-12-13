@@ -264,7 +264,7 @@ export class VaultClient {
     const chunks = Math.max(1, Math.ceil(size / CHUNK_BYTES));
     const header = { kind: 'file', name: cleanName(name), mime: mime || 'application/octet-stream', size, chunks, direct: true };
     if (thumb) header.thumb = thumb;
-    return this.post(header, { once });
+    return this.post(header, { once, offered: true });
   }
 
   /** Ask the device holding a direct file to upload it to the server, whenever it's next online. */
@@ -313,12 +313,13 @@ export class VaultClient {
     });
   }
 
-  async post(header, { once = false, id = crypto.randomUUID(), chunks = 0, streaming = false } = {}) {
+  async post(header, { once = false, id = crypto.randomUUID(), chunks = 0, streaming = false, offered = false } = {}) {
     const full = { v: 1, ...header, ...(once ? { once: true } : {}), from: this.device, at: Date.now() };
     const ct = await encryptClip(await this.key(), id, full);
     const body = { id, ct };
     if (chunks) body.chunks = chunks;
     if (streaming) body.streaming = true;
+    if (offered) body.offered = true;
     if (once) body.ttl = ONE_TIME_SECONDS;
     const r = await this.json('/api/clips', { method: 'POST', json: body });
     return { id: r.id, created: r.created, expires: r.expires, pinned: false, header: full, error: false, uploading: streaming, have: 0 };

@@ -102,6 +102,15 @@ async function main() {
     await until(() => mesh.peers.size > 0, 10000, 'the phone to see the desktop');
   });
 
+  await test('runs its own bundled copy of the app, which can only reach your server', async () => {
+    tell({ probe: true });
+    await until(() => saw((e) => e.probe), 5000, 'the probe');
+    const { probe } = events.find((e) => e.probe);
+    assert.ok(probe.href.startsWith('twinpaste://app/'), `loaded from ${probe.href}`);
+    assert.equal(probe.server, BASE);
+    assert.equal(probe.blocked, true, 'a request to another site must be blocked');
+  });
+
   await test('what you copy goes to your other devices', async () => {
     tell({ copy: 'copied on the laptop' });
     await until(() => got.includes('copied on the laptop'), 8000, 'the phone to receive it');

@@ -10,7 +10,8 @@ const B64 = /^[A-Za-z0-9+/]+=*$/;
 const LIVE = '(pinned = 1 OR expires > ?)'; // a clip is visible while pinned or unexpired
 const UNCLAIMED = 'clip NOT IN (SELECT id FROM clips)'; // chunks sent before their clip was published (older clients)
 const STREAMING = 'uploading = 1';
-const LAST_ACTIVITY = 'COALESCE((SELECT MAX(created) FROM chunks WHERE clip = clips.id), clips.created)'; // a file clip published up front whose chunks are still arriving
+// The latest of: the clip's creation, being asked to relay, or its last chunk.
+const LAST_ACTIVITY = 'MAX(clips.created, clips.touched, COALESCE((SELECT MAX(created) FROM chunks WHERE clip = clips.id), 0))'; // a file clip published up front whose chunks are still arriving
 
 export class Vault extends DurableObject {
   constructor(ctx, env) {
@@ -40,6 +41,8 @@ export class Vault extends DurableObject {
     const cols = this.sql.exec('PRAGMA table_info(clips)').toArray().map((c) => c.name);
     if (!cols.includes('uploading')) this.sql.exec('ALTER TABLE clips ADD COLUMN uploading INTEGER NOT NULL DEFAULT 0');
     if (!cols.includes('wanted')) this.sql.exec('ALTER TABLE clips ADD COLUMN wanted INTEGER NOT NULL DEFAULT 0');
+    if (!cols.includes('offered')) this.sql.exec('ALTER TABLE clips ADD COLUMN offered INTEGER NOT NULL DEFAULT 0');
+    if (!cols.includes('touched')) this.sql.exec('ALTER TABLE clips ADD COLUMN touched INTEGER NOT NULL DEFAULT 0');
   }
 
   registry() {
@@ -62,7 +65,9 @@ export class Vault extends DurableObject {
       chunks INTEGER NOT NULL DEFAULT 0,
       blob INTEGER NOT NULL DEFAULT 0,
       uploading INTEGER NOT NULL DEFAULT 0,
-      wanted INTEGER NOT NULL DEFAULT 0)`);
+      wanted INTEGER NOT NULL DEFAULT 0,
+      offered INTEGER NOT NULL DEFAULT 0,
+      touched INTEGER NOT NULL DEFAULT 0)`);
     this.sql.exec('CREATE INDEX IF NOT EXISTS clips_rev ON clips (rev)');
     // `size` sits before `data` so totals can be read without touching the megabyte blobs.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS chunks (
@@ -184,6 +189,8 @@ export class Vault extends DurableObject {
     // Streaming: publish a file clip before its chunks, so other devices can start
     // downloading while it uploads. PATCH { done: true } finishes it.
     const streaming = body.streaming === true && chunks > 0;
+    // A direct file announces itself so it (and only it) may later be relayed through the server.
+    const offered = body.offered === true && chunks === 0;
 
     const maxTtl = ttlDays(this.env) * 86400;
     let ttl = body.ttl === undefined ? maxTtl : Number(body.ttl);
@@ -208,8 +215,8 @@ export class Vault extends DurableObject {
       const created = Math.max(Date.now(), (newest || 0) + 1);
       const expires = created + ttl * 1000;
       this.sql.exec(
-        'INSERT INTO clips (id, rev, ct, size, created, expires, pinned, chunks, blob, uploading) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)',
-        id, rev, ct, ct.length, created, expires, chunks, blob, streaming ? 1 : 0
+        'INSERT INTO clips (id, rev, ct, size, created, expires, pinned, chunks, blob, uploading, offered) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)',
+        id, rev, ct, ct.length, created, expires, chunks, blob, streaming ? 1 : 0, offered ? 1 : 0
       );
       this.evict(id);
       this.saveRev(rev);
@@ -337,10 +344,13 @@ export class Vault extends DurableObject {
     if (chunks < 1 || chunks > LIMITS.maxChunks) return err(400, 'bad chunk count');
     const rev = this.rev + 1;
     const out = this.ctx.storage.transactionSync(() => {
-      const row = this.sql.exec('SELECT chunks FROM clips WHERE id = ?', id).toArray()[0];
+      const row = this.sql.exec('SELECT chunks, offered FROM clips WHERE id = ?', id).toArray()[0];
       if (!row) return { fail: err(404, 'no such clip') };
       if (row.chunks) return { same: true };
-      this.sql.exec('UPDATE clips SET chunks = ?, uploading = 1, blob = ?, rev = ? WHERE id = ?', chunks, chunks * LIMITS.maxChunkBody, rev, id);
+      if (!row.offered) return { fail: err(409, 'only a direct file can be relayed', 'not_offered') };
+      // touched: the upload starts now, however old the clip, so the stalled-upload sweep waits.
+      this.sql.exec('UPDATE clips SET chunks = ?, uploading = 1, blob = ?, touched = ?, rev = ? WHERE id = ?',
+        chunks, chunks * LIMITS.maxChunkBody, Date.now(), rev, id);
       this.evict(id);
       this.saveRev(rev);
       return {};
@@ -524,15 +534,29 @@ export class Vault extends DurableObject {
    */
   webSocketMessage(ws, data) {
     if (typeof data !== 'string' || data.length > LIMITS.maxSignalChars) return;
+    const from = peerOf(ws);
+    if (!from || this.flooding(from)) return;
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
-    const from = peerOf(ws);
     if (!from || typeof msg?.sig !== 'string' || typeof msg.to !== 'string') return;
     const out = JSON.stringify({ from, to: msg.to, sig: msg.sig });
     for (const other of this.ctx.getWebSockets()) {
       if (other === ws || (msg.to !== '*' && peerOf(other) !== msg.to)) continue;
       try { other.send(out); } catch { /* closing */ }
     }
+  }
+
+  /** At most 300 relayed messages per connection per 10 seconds (a big catch-up is ~100). */
+  flooding(peer) {
+    const now = Date.now();
+    this.relayed ??= new Map();
+    let b = this.relayed.get(peer);
+    if (!b || now - b.start > 10_000) {
+      b = { start: now, n: 0 };
+      this.relayed.set(peer, b);
+      if (this.relayed.size > 64) for (const [p, x] of this.relayed) if (now - x.start > 10_000) this.relayed.delete(p);
+    }
+    return ++b.n > 300;
   }
 
   webSocketClose(ws) {

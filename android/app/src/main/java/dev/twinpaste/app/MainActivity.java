@@ -80,7 +80,8 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false); // camera preview for QR scanning
 
-        web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+        bridge = new Bridge();
+        web.addJavascriptInterface(bridge, "AndroidBridge");
         web.setWebViewClient(new LocalAssetsClient());
         web.setWebChromeClient(new Chrome());
         web.loadUrl(START_URL);
@@ -205,6 +206,21 @@ public class MainActivity extends Activity {
 
     // JS bridge (window.AndroidBridge)
 
+    private Bridge bridge;
+
+    @Override
+    protected void onDestroy() {
+        if (bridge != null) bridge.abandonSaves(); // don't leave half-written, hidden files behind
+        super.onDestroy();
+    }
+
+    /** A file name for Downloads: no folders, no hidden or "..", nothing empty. */
+    static String safeName(String name) {
+        String n = name == null ? "" : name.replaceAll("[\\/\\p{Cntrl}]", "_").replaceAll("\\.\\.+", ".").replaceAll("^\\.+", "");
+        if (n.length() > 200) n = n.substring(0, 200);
+        return n.isEmpty() ? "file" : n;
+    }
+
     private class Bridge {
         @JavascriptInterface
         public boolean copy(String text) {
@@ -227,7 +243,7 @@ public class MainActivity extends Activity {
         public boolean saveFile(String name, String mime, String base64) {
             try {
                 ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName(name));
                 v.put(MediaStore.MediaColumns.MIME_TYPE, mime != null ? mime : "application/octet-stream");
                 v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Twinpaste");
                 Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
@@ -246,24 +262,38 @@ public class MainActivity extends Activity {
 
         private final java.util.Map<Integer, Object[]> saves = new java.util.HashMap<>(); // id -> { Uri, OutputStream }
         private int nextSave = 1;
+        private static final int MAX_OPEN_SAVES = 4;
+
+        /** Close and delete every save that never finished. */
+        synchronized void abandonSaves() {
+            for (Object[] s : saves.values()) {
+                try { ((OutputStream) s[1]).close(); } catch (Exception ignored) { /* best effort */ }
+                try { getContentResolver().delete((Uri) s[0], null, null); } catch (Exception ignored) { /* best effort */ }
+            }
+            saves.clear();
+        }
 
         /** Start writing a file to Downloads/Twinpaste. Returns an id for appendSave/finishSave, or 0. */
         @JavascriptInterface
         public synchronized int startSave(String name, String mime) {
+            if (saves.size() >= MAX_OPEN_SAVES) return 0;
+            Uri uri = null;
             try {
                 ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName(name));
                 v.put(MediaStore.MediaColumns.MIME_TYPE, mime != null ? mime : "application/octet-stream");
                 v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Twinpaste");
                 v.put(MediaStore.MediaColumns.IS_PENDING, 1); // hidden from other apps until it's complete
-                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                 if (uri == null) return 0;
                 OutputStream out = getContentResolver().openOutputStream(uri);
-                if (out == null) return 0;
+                if (out == null) throw new IOException("no output stream");
                 int id = nextSave++;
                 saves.put(id, new Object[] { uri, out });
                 return id;
             } catch (Exception e) {
+                // Don't leave an empty, hidden entry in Downloads.
+                if (uri != null) try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) { /* best effort */ }
                 return 0;
             }
         }

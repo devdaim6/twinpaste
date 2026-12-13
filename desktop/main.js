@@ -1,8 +1,10 @@
 // Twinpaste in the system tray.
 //
-// It wraps your own Twinpaste web app (the one your server hosts) in a hidden window,
-// so pairing, history, encryption and device-to-device transfer are the same code as
-// everywhere else. On top of that it adds what a web page can't do: it watches the
+// It runs the Twinpaste web app in a hidden window, from its own bundled copy (served
+// as twinpaste://app/), so pairing, history, encryption and device-to-device transfer are
+// the same code as everywhere else. The server is only used for the encrypted API and
+// for introducing devices: it never supplies code, so it can't read your clipboard
+// through this app. On top of that it adds what a web page can't do: it watches the
 // clipboard and sends what you copy, puts clips from your other devices on the
 // clipboard, and adds global shortcuts, notifications and start at login.
 //
@@ -10,7 +12,7 @@
 'use strict';
 
 const {
-  app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, Notification, nativeImage, shell, session, ipcMain,
+  app, BrowserWindow, Tray, Menu, clipboard, globalShortcut, Notification, nativeImage, shell, session, ipcMain, protocol,
 } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -31,6 +33,15 @@ if (RELAUNCH) {
 }
 
 if (process.env.TWINPASTE_USER_DATA) app.setPath('userData', process.env.TWINPASTE_USER_DATA);
+
+// The bundled web app: desktop/web in a build (copied by npm run dist), ../web from source.
+const APP_ORIGIN = 'twinpaste://app';
+const APP_URL = `${APP_ORIGIN}/index.html`;
+const WEB_DIR = fs.existsSync(path.join(__dirname, 'web', 'index.html')) ? path.join(__dirname, 'web') : path.join(__dirname, '..', 'web');
+if (!RELAUNCH) {
+  // A secure, standard scheme: Web Crypto, IndexedDB, fetch and the camera all work there.
+  protocol.registerSchemesAsPrivileged([{ scheme: 'twinpaste', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+}
 if (!RELAUNCH && !app.requestSingleInstanceLock()) app.quit();
 
 const PARTITION = 'persist:twinpaste';
@@ -47,7 +58,11 @@ let cfg = loadConfig();
 
 function loadConfig() {
   try {
-    return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configFile(), 'utf8')) };
+    const c = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configFile(), 'utf8')) };
+    const u = serverUrl(c.url);
+    c.url = u ? `${u.origin}/` : ''; // only ever an https (or local http) server
+    for (const k of ['autoSend', 'autoCopy', 'notify']) c[k] = c[k] !== false;
+    return c;
   } catch {
     return { ...DEFAULTS };
   }
@@ -87,7 +102,8 @@ const board = TEST && process.env.TWINPASTE_REAL_CLIPBOARD !== '1'
   : {
       readText: async () => String((await limit(clipboard.readText(), '')) ?? ''),
       writeText: (t) => limit(clipboard.writeText(t), undefined),
-      has: async (f) => (await limit(clipboard.has(f), false)) === true,
+      // null when the check fails or times out, which isSecret treats as "maybe secret"
+      has: async (f) => { const r = await limit(clipboard.has(f), null); return typeof r === 'boolean' ? r : null; },
     };
 
 /**
@@ -103,7 +119,8 @@ const SECRET_FORMATS = [
 ];
 
 async function isSecret() {
-  for (const f of SECRET_FORMATS) if (await board.has(f)) return true;
+  // Fail closed: if the clipboard can't say whether a copy is marked secret, don't send it.
+  for (const f of SECRET_FORMATS) if ((await board.has(f)) !== false) return true;
   return false;
 }
 
@@ -119,17 +136,52 @@ function emit(event) {
   if (TEST) process.stdout.write(JSON.stringify(event) + '\n');
 }
 
-function sameOrigin(url) {
-  try {
-    return new URL(url).origin === new URL(cfg.url).origin;
-  } catch {
-    return false;
-  }
+const isApp = (url) => typeof url === 'string' && url.startsWith(`${APP_ORIGIN}/`);
+
+/** A message from our own page's top frame, not an iframe or anything else. */
+function fromApp(e) {
+  return !!win && e.sender === win.webContents && !!e.senderFrame && e.senderFrame === e.sender.mainFrame && isApp(e.senderFrame.url);
 }
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+
+/**
+ * Serve the bundled web app. The page may only connect to your server: the policy
+ * below replaces the page's own one, which has to allow any https server.
+ */
+function serveApp(request) {
+  const url = new URL(request.url);
+  const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
+  const file = path.normalize(path.join(WEB_DIR, rel));
+  if (url.host !== 'app' || !file.startsWith(WEB_DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    return new Response('Not found', { status: 404 });
+  }
+  const headers = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' };
+  let body = fs.readFileSync(file);
+  if (rel === 'index.html') {
+    const origin = cfg.url ? new URL(cfg.url).origin : '';
+    const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; " +
+      `connect-src 'self' ${origin} ${origin.replace(/^http/, 'ws')}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'`;
+    body = Buffer.from(body.toString('utf8').replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="${csp}">`));
+    headers['Content-Security-Policy'] = csp;
+  }
+  return new Response(body, { headers });
+}
+
+// The page asks which server to use (preload.js). Only our own page gets an answer.
+ipcMain.on('desktop-server', (e) => {
+  e.returnValue = fromApp(e) && cfg.url ? new URL(cfg.url).origin : '';
+});
 
 function openApp(link) {
   ready = false;
-  joining = !!link && /#k=/.test(link);
+  // A pairing link's key travels in the fragment to our own page; nothing else is taken from it.
+  const hash = link ? new URL(link).hash : '';
+  joining = /^#k=/.test(hash);
   if (!win) {
     win = new BrowserWindow({
       width: 480,
@@ -146,13 +198,16 @@ function openApp(link) {
         nodeIntegration: false,
       },
     });
-    // Stay on your server; open any other link in the browser.
-    win.webContents.on('will-navigate', (e, url) => {
-      if (!sameOrigin(url)) {
-        e.preventDefault();
-        if (/^https?:/.test(url)) shell.openExternal(url);
-      }
-    });
+    // Stay on the bundled app; open any other link in the browser. Redirects and frames
+    // get the same treatment, so nothing else can end up running with the preload.
+    const guard = (e, url) => {
+      if (isApp(url)) return;
+      e.preventDefault();
+      if (/^https?:/.test(url)) shell.openExternal(url);
+    };
+    win.webContents.on('will-navigate', guard);
+    win.webContents.on('will-redirect', guard);
+    win.webContents.on('will-frame-navigate', (e) => { if (!isApp(e.url)) e.preventDefault(); });
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:/.test(url)) shell.openExternal(url);
       return { action: 'deny' };
@@ -165,7 +220,7 @@ function openApp(link) {
     });
     win.webContents.on('did-finish-load', waitUntilConnected);
   }
-  win.loadURL(link || cfg.url);
+  win.loadURL(APP_URL + (joining ? hash : ''));
 }
 
 let joining = false;
@@ -264,8 +319,8 @@ async function send(text) {
 }
 
 ipcMain.on('incoming', (e, clip) => {
-  if (!win || e.sender !== win.webContents || !clip || typeof clip.text !== 'string') return;
-  const from = clip.from || 'another device';
+  if (!fromApp(e) || !clip || typeof clip.text !== 'string') return;
+  const from = String(clip.from || 'another device').replace(/[<>&]/g, '');
   if (cfg.autoCopy && !clip.once) {
     lastWritten = clip.text;
     lastSeen = clip.text;
@@ -296,7 +351,8 @@ async function sendNow() {
   else notify('Not sent', 'Twinpaste isn\'t connected yet.');
 }
 
-const preview = (t) => (t.replace(/\s+/g, ' ').trim().slice(0, 120) || '(blank)');
+// Some Linux notification servers read markup, so drop <, > and &.
+const preview = (t) => (t.replace(/\s+/g, ' ').replace(/[<>&]/g, '').trim().slice(0, 120) || '(blank)');
 
 function notify(title, body) {
   emit({ notify: { title, body } });
@@ -322,8 +378,11 @@ function setStartAtLogin(on) {
   const file = linuxAutostart();
   if (!on) return fs.rmSync(file, { force: true });
   const exec = process.env.APPIMAGE || process.execPath;
+  if (/[\r\n]/.test(exec)) return; // can't be written safely
+  // Desktop Entry quoting: backslash-escape " ` $ \ inside the quotes, and double %.
+  const quoted = `"${exec.replace(/[\\"`$]/g, (c) => `\\${c}`).replace(/%/g, '%%')}"`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Twinpaste\nExec="${exec}" --hidden\nX-GNOME-Autostart-enabled=true\n`);
+  fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Twinpaste\nExec=${quoted} --hidden\nX-GNOME-Autostart-enabled=true\n`, { mode: 0o600 });
 }
 
 // Tray
@@ -368,6 +427,14 @@ function testCommands() {
         if (typeof m.copySecret === 'string') { fake.text = m.copySecret; fake.formats = ['text/plain', 'x-kde-passwordManagerHint']; }
         if (m.latest) copyLatest();
         if (m.sendNow) sendNow();
+        if (m.probe && win) {
+          // Where the page came from, and whether it can reach anything but your server.
+          win.webContents.executeJavaScript(`(async () => {
+            let blocked = false;
+            try { await fetch('https://example.com/', { mode: 'no-cors' }); } catch { blocked = true; }
+            return { href: location.href, blocked, server: window.TwinpasteDesktop?.server };
+          })()`).then((r) => emit({ probe: r }));
+        }
         if (m.quit) { quitting = true; app.quit(); }
       } catch { /* ignore */ }
     }
@@ -382,10 +449,15 @@ app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 
 if (!RELAUNCH) app.whenReady().then(() => {
-  // Only your server's page may use the camera (QR pairing) and notifications.
-  session.fromPartition(PARTITION).setPermissionRequestHandler((wc, permission, callback, details) => {
-    callback(['media', 'notifications', 'clipboard-sanitized-write'].includes(permission) && sameOrigin(details.requestingUrl || wc.getURL()));
+  const appSession = session.fromPartition(PARTITION);
+  appSession.protocol.handle('twinpaste', serveApp);
+  // Only our own page gets the camera (QR pairing, never the microphone) and notifications.
+  appSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const ours = isApp(details.requestingUrl || wc.getURL());
+    const cameraOnly = permission === 'media' && Array.isArray(details.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === 'video');
+    callback(ours && (cameraOnly || ['notifications', 'clipboard-sanitized-write'].includes(permission)));
   });
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(false)); // the setup window needs none
   if (process.platform === 'darwin') app.dock?.hide();
   if (TEST) {
     if (process.env.TWINPASTE_LINK) {

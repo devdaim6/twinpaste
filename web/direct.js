@@ -19,23 +19,68 @@ const FIND_MS = 4000; // how long to wait for the device holding the file to ans
 const CONNECT_MS = 15000; // and for the connection to open after that
 const GATHER_MS = 2500;
 const MAX_SEALED = 2 * 1024 * 1024;
+const MAX_PARTS = 64; // a message travels in at most 64 pieces (~2.5 MB)
+const PIECE = 40_000; // sealed and base64'd, this stays under the server's 64 KB frame limit
+const BATCH_CHARS = MAX_PARTS * PIECE * 0.9;
+const INBOX_MAX = 8; // big messages being reassembled at once
+const SERVE_MAX = 3; // files we hand out at once
+const FRESH_MS = 5 * 60 * 1000; // a sealed message older (or newer) than this is a replay
+const SEEN_MAX = 5000;
 
 // Text clips that travel only between devices. The app and the CLI both keep a history
 // of these and swap it when they meet, so they share the wire format and the checks.
 
 export const LOCAL_TTL_MS = 7 * 86400 * 1000; // they expire like server clips
 export const LOCAL_SHARE_MAX = 100; // how many recent clips a device hands to one that catches up
+export const LOCAL_KEEP_MAX = 200; // how many device-to-device clips a device keeps at most
+export const GONE_MAX = 500; // tombstones accepted from one message
 const MAX_TEXT_CHARS = 900_000;
+const SKEW_MS = 86400 * 1000; // devices' clocks may disagree; anything further in the future is bogus
+const EPOCH = Date.UTC(2020, 0, 1);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** What goes on the wire for a device-to-device clip. */
 export const toWire = (c) => ({ id: c.id, created: c.created, expires: c.expires, pinned: !!c.pinned, pinAt: c.pinAt || 0, header: c.header });
 
-/** Anyone with the vault key can send these, so check the shape like a server clip. */
-export function validTextClip(c) {
+/**
+ * Anyone with the vault key can send these, so rebuild each clip from known fields with
+ * sane values instead of trusting it: a date far in the future would break rendering,
+ * a huge pin time would freeze a clip's pin state on every device. Returns null if unusable.
+ */
+export function cleanTextClip(c, now = Date.now()) {
   const h = c?.header;
-  return typeof c.id === 'string' && /^[0-9a-f-]{36}$/.test(c.id) && Number.isFinite(c.created) && Number.isFinite(c.expires) &&
-    !!h && typeof h === 'object' && h.kind === 'text' && typeof h.text === 'string' && h.text.length <= MAX_TEXT_CHARS &&
-    (h.from === undefined || typeof h.from === 'string');
+  if (!c || typeof c !== 'object' || typeof c.id !== 'string' || !UUID.test(c.id)) return null;
+  if (!h || typeof h !== 'object' || h.kind !== 'text' || typeof h.text !== 'string' || h.text.length > MAX_TEXT_CHARS) return null;
+  if (h.from !== undefined && typeof h.from !== 'string') return null;
+  if (h.once !== undefined && typeof h.once !== 'boolean') return null;
+  const created = Number(c.created);
+  if (!Number.isFinite(created) || created < EPOCH || created > now + SKEW_MS) return null;
+  const pinned = c.pinned === true;
+  const pinAt = Number.isFinite(c.pinAt) && c.pinAt >= 0 && c.pinAt <= now + SKEW_MS ? c.pinAt : 0;
+  let expires = Number(c.expires);
+  if (!Number.isFinite(expires)) return null;
+  // Nobody can stretch a clip's life: at most a TTL after it was made or last (un)pinned.
+  expires = Math.min(expires, Math.max(created, pinAt) + LOCAL_TTL_MS);
+  const header = { v: 1, kind: 'text', text: h.text, direct: true };
+  if (h.once) header.once = true;
+  if (h.from !== undefined) header.from = h.from.slice(0, 60);
+  if (Number.isFinite(h.at)) header.at = h.at;
+  return { id: c.id, created, expires, pinned, pinAt, header };
+}
+
+export const validTextClip = (c) => cleanTextClip(c) !== null;
+
+/** Tombstones from another device: [[clipId, keepUntil]], with sane ids and bounded times. */
+export function cleanGone(list, now = Date.now()) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const entry of list.slice(0, GONE_MAX)) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !UUID.test(entry[0])) continue;
+    const until = Number(entry[1]);
+    if (!Number.isFinite(until) || until <= now) continue;
+    out.push([entry[0], Math.min(until, now + LOCAL_TTL_MS)]);
+  }
+  return out;
 }
 
 export class DirectError extends Error {
@@ -63,6 +108,8 @@ export class Direct {
     Object.assign(this, { key, send, hasFile, readChunk, onRelay, onReady, onMessage });
     this.ice = ice || (async () => []);
     this.inbox = new Map(); // message id -> pieces of a message too big for one
+    this.seen = new Map(); // nonce -> when it stops mattering (replay protection)
+    this.serving = 0;
     this.me = null;
     this.peers = new Set();
     this.sessions = new Map(); // session id -> { onDescription }
@@ -99,17 +146,53 @@ export class Direct {
 
   async signal(to, message) {
     if (!this.me) return;
-    this.send({ to, sig: await sealSignal(await this.key(), this.me, to, message) });
+    // A timestamp and a nonce inside the sealed part: the server can't change them, so it
+    // can't replay an old message to make a device resend its history or hand out a file.
+    const stamped = { ...message, ts: Date.now(), n: crypto.randomUUID() };
+    this.send({ to, sig: await sealSignal(await this.key(), this.me, to, stamped) });
+  }
+
+  /** Has this sealed message been seen before, or is it stale? */
+  replayed(m) {
+    const now = Date.now();
+    if (!Number.isFinite(m.ts) || Math.abs(now - m.ts) > FRESH_MS || typeof m.n !== 'string') return true;
+    if (this.seen.has(m.n)) return true;
+    this.seen.set(m.n, now + 2 * FRESH_MS);
+    if (this.seen.size > SEEN_MAX) {
+      for (const [n, until] of this.seen) if (until < now || this.seen.size > SEEN_MAX) this.seen.delete(n);
+    }
+    return false;
+  }
+
+  /** Send clips (and tombstones) in batches small enough to arrive whole. */
+  async share(to, items, gone = []) {
+    let batch = [];
+    let size = 0;
+    let first = true;
+    const flush = async () => {
+      await this.post(to, { t: 'clips', items: batch, ...(first ? { gone } : {}) });
+      first = false;
+      batch = [];
+      size = 0;
+    };
+    for (const item of items) {
+      const n = JSON.stringify(item).length;
+      if (n > BATCH_CHARS) continue; // can't travel this way at all
+      if (size + n > BATCH_CHARS && batch.length) await flush();
+      batch.push(item);
+      size += n;
+    }
+    if (batch.length || first) await flush();
   }
 
   /** Send any message to one connection or to all ('*'), split into pieces if it's big. */
   async post(to, message) {
     if (!this.me || (to === '*' && !this.peers.size)) return;
     const text = JSON.stringify(message);
-    const PIECE = 40_000; // sealed and base64'd, this stays under the server's 64 KB limit
     if (text.length <= PIECE) return this.signal(to, message);
     const mid = crypto.randomUUID();
     const n = Math.ceil(text.length / PIECE);
+    if (n > MAX_PARTS) throw new Error('That message is too big to send device to device.');
     for (let i = 0; i < n; i++) await this.signal(to, { t: 'part', mid, i, n, s: text.slice(i * PIECE, (i + 1) * PIECE) });
   }
 
@@ -121,7 +204,7 @@ export class Direct {
     } catch {
       return; // not sealed with our vault key, or not meant for this connection
     }
-    if (typeof m !== 'object' || !m) return;
+    if (typeof m !== 'object' || !m || this.replayed(m)) return;
     if (m.t === 'part') return this.piece(from, to, m);
     if (m.t === 'want' && typeof m.clip === 'string' && typeof m.sid === 'string' && this.hasFile(m.clip)) this.serve(from, m);
     else if (m.t === 'relay' && typeof m.clip === 'string' && this.hasFile(m.clip)) this.onRelay?.(m.clip);
@@ -131,11 +214,12 @@ export class Direct {
 
   /** Put a big message back together from its pieces. */
   piece(from, to, m) {
-    if (typeof m.mid !== 'string' || !Number.isInteger(m.n) || m.n < 1 || m.n > 64 || !Number.isInteger(m.i) ||
-        m.i < 0 || m.i >= m.n || typeof m.s !== 'string') return;
+    if (typeof m.mid !== 'string' || !Number.isInteger(m.n) || m.n < 1 || m.n > MAX_PARTS || !Number.isInteger(m.i) ||
+        m.i < 0 || m.i >= m.n || typeof m.s !== 'string' || m.s.length > PIECE) return;
     const key = `${from}/${m.mid}`;
     let box = this.inbox.get(key);
     if (!box) {
+      if (this.inbox.size >= INBOX_MAX) return; // too many half-received messages: drop new ones
       box = { parts: new Array(m.n), got: 0, timer: setTimeout(() => this.inbox.delete(key), 60_000) };
       this.inbox.set(key, box);
     }
@@ -153,7 +237,7 @@ export class Direct {
   /** STUN to find a direct route, plus the TURN relay when one is set up and allowed. */
   async servers() {
     try {
-      const extra = await this.ice();
+      const extra = (await this.ice()).filter(publicIceServer).slice(0, 8);
       return extra.length ? extra : STUN;
     } catch {
       return STUN;
@@ -269,7 +353,8 @@ export class Direct {
 
   /** Another device asked for a file we hold: connect to it and stream the encrypted chunks. */
   async serve(to, { clip: clipId, sid }) {
-    if (this.sessions.has(sid)) return;
+    if (this.sessions.has(sid) || this.serving >= SERVE_MAX) return;
+    this.serving++;
     const key = await this.key();
     const pc = new RTCPeerConnection({ iceServers: await this.servers() });
     const channel = pc.createDataChannel('file', { ordered: true });
@@ -279,6 +364,7 @@ export class Direct {
     const close = () => {
       if (closed) return;
       closed = true;
+      this.serving--;
       this.sessions.delete(sid);
       pc.close();
     };
@@ -322,6 +408,22 @@ export class Direct {
       close();
     }
   }
+}
+
+/**
+ * The server hands out the STUN/TURN list, so only accept stun:/turn: addresses on
+ * public hosts: a hostile server mustn't be able to aim connection checks at this
+ * device's own network (localhost, 192.168.x.x and so on).
+ */
+function publicIceServer(s) {
+  const urls = [].concat(s?.urls || []);
+  if (!urls.length || urls.length > 8) return false;
+  return urls.every((u) => {
+    const m = /^(stun|turns?):([^:?/]+)/.exec(String(u));
+    if (!m) return false;
+    const host = m[2].replace(/^\[|\]$/g, '').toLowerCase();
+    return !/^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|::1$|fc|fd|fe80)/.test(host);
+  });
 }
 
 /** Wait until the connection has found its network routes (or a moment has passed), so one message carries them all. */

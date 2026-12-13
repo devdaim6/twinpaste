@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Direct, cleanTextClip, cleanGone, LOCAL_TTL_MS } from '../../web/direct.js';
 import {
   generateVaultKey, deriveVault, importAesKey, encryptClip, encryptChunk, decryptChunk, createLinkOffer, linkFingerprint,
 } from '../../web/crypto.js';
@@ -407,6 +408,36 @@ async function main() {
   await test('TURN credentials are off unless configured, and need a vault credential', async () => {
     assert.deepEqual(await laptop.iceServers(), []);
     assert.equal((await fetch(`${BASE}/api/turn`)).status, 401);
+  });
+
+  await test('device-to-device clips are rebuilt from known fields with sane values', () => {
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    const ok = { id, created: now, expires: now + 1000, pinned: false, pinAt: 0, header: { kind: 'text', text: 'hi', from: 'Phone', evil: '<img>' } };
+    const c = cleanTextClip(ok, now);
+    assert.deepEqual(Object.keys(c.header).sort(), ['direct', 'from', 'kind', 'text', 'v'], 'unknown header fields are dropped');
+    assert.equal(cleanTextClip({ ...ok, created: 1e300 }, now), null, 'a date far in the future is refused');
+    assert.equal(cleanTextClip({ ...ok, created: 5 }, now), null, 'and one before 2020');
+    assert.equal(cleanTextClip({ ...ok, id: '-'.repeat(36) }, now), null, 'ids must be real UUIDs');
+    assert.equal(cleanTextClip({ ...ok, header: { ...ok.header, once: 'yes' } }, now), null);
+    assert.equal(cleanTextClip({ ...ok, pinAt: 1e308 }, now).pinAt, 0, 'a pin time in the far future is ignored');
+    assert.ok(cleanTextClip({ ...ok, expires: 1e300 }, now).expires <= now + LOCAL_TTL_MS, "nobody can stretch a clip's life");
+    assert.deepEqual(cleanGone([[id, 1e300], ['x', now + 5], [crypto.randomUUID(), 1], 'junk'], now), [[id, now + LOCAL_TTL_MS]]);
+  });
+
+  await test('replayed or stale sealed messages are ignored', () => {
+    const d = new Direct({ key: async () => null, send: () => {} });
+    const m = { t: 'sync', ts: Date.now(), n: crypto.randomUUID() };
+    assert.equal(d.replayed(m), false);
+    assert.equal(d.replayed(m), true, 'the same message twice');
+    assert.equal(d.replayed({ t: 'sync', ts: Date.now() - 10 * 60 * 1000, n: crypto.randomUUID() }), true, 'ten minutes old');
+    assert.equal(d.replayed({ t: 'sync', n: crypto.randomUUID() }), true, 'no timestamp');
+  });
+
+  await test('only a clip announced as a direct file can be turned into an upload', async () => {
+    const text = await laptop.sendText('plain text clip');
+    await rejectsWith(laptop.relay(text.id, 1), 'not_offered');
+    await laptop.remove(text.id);
   });
 
   await test('the WebSocket refuses a bad credential', async () => {
