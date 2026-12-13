@@ -43,7 +43,10 @@ jobs:
           TWINPASTE_KEYSTORE_PASSWORD: ${{ secrets.TWINPASTE_KEYSTORE_PASSWORD }}
           TWINPASTE_KEY_ALIAS: ${{ secrets.TWINPASTE_KEY_ALIAS }}
           TWINPASTE_KEY_PASSWORD: ${{ secrets.TWINPASTE_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease -PversionName="${GITHUB_REF_NAME#v}" -PversionCode="${{ github.run_number }}"
+        run: |
+          # Maven Central sometimes rate-limits GitHub's shared runners (HTTP 429); wait and try once more.
+          build() { ./gradlew assembleRelease -PversionName="${GITHUB_REF_NAME#v}" -PversionCode="${{ github.run_number }}"; }
+          build || { echo "::warning::Build failed, retrying in 60s"; sleep 60; build; }
 
       - name: Publish release
         env:
