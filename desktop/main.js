@@ -18,8 +18,20 @@ const os = require('node:os');
 
 // Test mode (npm test): a pretend clipboard, no tray or shortcuts, events on stdout.
 const TEST = process.env.TWINPASTE_TEST === '1';
+
+// On a Linux Wayland desktop an app in the background can't read the clipboard, so
+// watching it needs XWayland (as clipboard managers like CopyQ do). Electron picks its
+// display backend before this code runs, so restart once with the X11 backend.
+const onWayland = process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
+const RELAUNCH = !TEST && onWayland && !process.argv.some((a) => a.startsWith('--ozone-platform'));
+if (RELAUNCH) {
+  // An AppImage's files vanish when this process exits, so restart through the AppImage itself.
+  app.relaunch({ execPath: process.env.APPIMAGE || process.execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  app.exit(0);
+}
+
 if (process.env.TWINPASTE_USER_DATA) app.setPath('userData', process.env.TWINPASTE_USER_DATA);
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!RELAUNCH && !app.requestSingleInstanceLock()) app.quit();
 
 const PARTITION = 'persist:twinpaste';
 const POLL_MS = 600;
@@ -58,25 +70,40 @@ function serverUrl(input) {
 }
 
 // Clipboard (or the pretend one in tests)
+//
+// Electron's clipboard calls return promises, and on Linux some of them (listing all
+// formats, reading raw buffers) can block forever, so this only ever uses readText,
+// writeText and has, each with a time limit.
 
 const fake = { text: '', formats: ['text/plain'] };
-const board = TEST
-  ? { readText: () => fake.text, writeText: (t) => { fake.text = t; fake.formats = ['text/plain']; }, formats: () => fake.formats, readBuffer: () => Buffer.alloc(0) }
-  : { readText: () => clipboard.readText(), writeText: (t) => clipboard.writeText(t), formats: () => clipboard.availableFormats(), readBuffer: (f) => clipboard.readBuffer(f) };
+const limit = (p, fallback, ms = 2000) => Promise.race([Promise.resolve(p).catch(() => fallback), new Promise((r) => setTimeout(() => r(fallback), ms))]);
+// TWINPASTE_REAL_CLIPBOARD=1 keeps test mode but uses the real clipboard (it overwrites it).
+const board = TEST && process.env.TWINPASTE_REAL_CLIPBOARD !== '1'
+  ? {
+      readText: async () => fake.text,
+      writeText: async (t) => { fake.text = t; fake.formats = ['text/plain']; },
+      has: async (f) => fake.formats.includes(f),
+    }
+  : {
+      readText: async () => String((await limit(clipboard.readText(), '')) ?? ''),
+      writeText: (t) => limit(clipboard.writeText(t), undefined),
+      has: async (f) => (await limit(clipboard.has(f), false)) === true,
+    };
 
 /**
  * Password managers flag what they copy so clipboard tools leave it alone: KDE and
- * KeePassXC on Linux, the nspasteboard convention on macOS, and two clipboard
- * formats on Windows (present, or set to 0).
+ * KeePassXC on Linux, the nspasteboard convention on macOS, and the Windows format
+ * that tells clipboard monitors to skip it (KeePass, 1Password, Bitwarden use it).
  */
-function isSecret() {
-  const formats = board.formats();
-  if (formats.some((f) => /passwordManagerHint|ConcealedType|TransientType|ExcludeClipboardContentFromMonitorProcessing/i.test(f))) return true;
-  for (const f of ['CanUploadToCloudClipboard', 'CanIncludeInClipboardHistory']) {
-    if (!formats.includes(f)) continue;
-    const b = board.readBuffer(f);
-    if (b.length >= 4 && b.readUInt32LE(0) === 0) return true;
-  }
+const SECRET_FORMATS = [
+  'x-kde-passwordManagerHint',
+  'org.nspasteboard.ConcealedType',
+  'org.nspasteboard.TransientType',
+  'ExcludeClipboardContentFromMonitorProcessing',
+];
+
+async function isSecret() {
+  for (const f of SECRET_FORMATS) if (await board.has(f)) return true;
   return false;
 }
 
@@ -206,16 +233,25 @@ ipcMain.handle('setup-url', (e, input) => {
 let lastSeen = '';
 let lastWritten = null;
 
-function watchClipboard() {
-  lastSeen = board.readText(); // don't send whatever was copied before Twinpaste started
-  setInterval(() => {
-    const text = board.readText();
-    if (text === lastSeen) return;
-    lastSeen = text;
-    if (text === lastWritten) return; // we put it there
-    if (!cfg.autoSend || !text.trim()) return;
-    if (isSecret()) return emit({ skipped: 'secret' });
-    send(text);
+async function watchClipboard() {
+  lastSeen = await board.readText(); // don't send whatever was copied before Twinpaste started
+  let busy = false;
+  setInterval(async () => {
+    if (busy) return; // one check at a time, however slow the clipboard is
+    busy = true;
+    try {
+      const text = await board.readText();
+      if (text === lastSeen) return;
+      lastSeen = text;
+      if (text === lastWritten) return; // we put it there
+      if (!cfg.autoSend || !text.trim()) return;
+      if (await isSecret()) return emit({ skipped: 'secret' });
+      await send(text);
+    } catch (e) {
+      console.error('clipboard check failed:', e?.message || e);
+    } finally {
+      busy = false;
+    }
   }, POLL_MS);
 }
 
@@ -233,8 +269,7 @@ ipcMain.on('incoming', (e, clip) => {
   if (cfg.autoCopy && !clip.once) {
     lastWritten = clip.text;
     lastSeen = clip.text;
-    board.writeText(clip.text);
-    emit({ clipboard: clip.text });
+    board.writeText(clip.text).then(() => emit({ clipboard: clip.text }));
   }
   if (cfg.notify) {
     if (clip.once) notify(`One-time clip from ${from}`, 'Open Twinpaste to reveal it.');
@@ -248,13 +283,13 @@ async function copyLatest() {
   if (!latest) return notify('Twinpaste', 'No text clips yet.');
   lastWritten = latest.text;
   lastSeen = latest.text;
-  board.writeText(latest.text);
+  await board.writeText(latest.text);
   emit({ clipboard: latest.text });
   notify('Latest clip copied', preview(latest.text));
 }
 
 async function sendNow() {
-  const text = board.readText();
+  const text = await board.readText();
   if (!text.trim()) return notify('Twinpaste', 'The clipboard is empty.');
   // A deliberate shortcut press sends even a password-manager copy: you asked for it.
   if (await send(text)) notify('Sent', preview(text));
@@ -346,7 +381,7 @@ app.on('window-all-closed', () => { if (TEST) app.quit(); }); // the tray keeps 
 app.on('before-quit', () => { quitting = true; });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 
-app.whenReady().then(() => {
+if (!RELAUNCH) app.whenReady().then(() => {
   // Only your server's page may use the camera (QR pairing) and notifications.
   session.fromPartition(PARTITION).setPermissionRequestHandler((wc, permission, callback, details) => {
     callback(['media', 'notifications', 'clipboard-sanitized-write'].includes(permission) && sameOrigin(details.requestingUrl || wc.getURL()));

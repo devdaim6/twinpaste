@@ -57,7 +57,7 @@ It sits in the system tray and:
 - adds shortcuts: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> sends the clipboard now, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> puts the latest clip on it (<kbd>⌘</kbd> instead of <kbd>Ctrl</kbd> on a Mac);
 - shows a notification when a clip arrives, and can start when you log in.
 
-Each of these can be turned off from the tray menu. The builds aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper ask you to confirm the first time you open it (on a Mac, right-click the app and choose **Open**).
+Each of these can be turned off from the tray menu. On Linux with Wayland (Ubuntu's default), Wayland doesn't let background apps read the clipboard, so the app restarts itself under XWayland, the way clipboard managers like CopyQ do. The builds aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper ask you to confirm the first time you open it (on a Mac, right-click the app and choose **Open**).
 
 The app is your own server's web app inside a small shell (`desktop/`), so it always matches the version your server runs. To run it from source: `cd desktop && npm install && npm start`.
 
