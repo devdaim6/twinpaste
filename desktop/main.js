@@ -27,8 +27,14 @@ const TEST = process.env.TWINPASTE_TEST === '1';
 const onWayland = process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
 const RELAUNCH = !TEST && onWayland && !process.argv.some((a) => a.startsWith('--ozone-platform'));
 if (RELAUNCH) {
-  // An AppImage's files vanish when this process exits, so restart through the AppImage itself.
-  app.relaunch({ execPath: process.env.APPIMAGE || process.execPath, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  const args = [...process.argv.slice(1), '--ozone-platform=x11'];
+  if (process.env.APPIMAGE) {
+    // Electron's own relaunch runs a helper from inside the AppImage's mount, which
+    // vanishes as soon as this process exits. Start the AppImage file itself instead.
+    require('node:child_process').spawn(process.env.APPIMAGE, args, { detached: true, stdio: 'ignore' }).unref();
+  } else {
+    app.relaunch({ args });
+  }
   app.exit(0);
 }
 
