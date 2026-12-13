@@ -503,6 +503,7 @@
       .release { grid-template-columns: 1fr auto; align-items: center; padding: var(--s5) var(--s6); }
       .release .btn { width: auto; }
       .platforms { grid-template-columns: 1fr 1fr; }
+      .platforms > :last-child:nth-child(odd) { grid-column: 1 / -1; } /* an odd card out spans the row */
     }
 
     /* FAQ */
@@ -746,6 +747,11 @@ cd twinpaste
             <h3>iPhone, iPad and computers</h3>
             <p>No download. Open your server's address and add it to your Home Screen or Dock.</p>
             <a class="btn small" href="#setup">Set up your server</a>
+          </div>
+          <div class="platform reveal">
+            <h3>Desktop tray app</h3>
+            <p>Sends what you copy and puts clips from your phone on the clipboard. Windows, Mac and Linux.</p>
+            <a class="btn small" data-gh="/releases/latest" href="https://github.com/devdaim6/twinpaste/releases/latest">Download</a>
           </div>
           <div class="platform reveal">
             <h3>Command line</h3>

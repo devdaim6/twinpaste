@@ -20,6 +20,8 @@ const PING_MS = 25_000;
 
 // Present only inside the Android app (see MainActivity.java).
 const bridge = window.AndroidBridge || null;
+// Present only inside the desktop tray app (see desktop/preload.js).
+const desktop = window.TwinpasteDesktop || null;
 
 let cfg = loadCfg(); // { key, aes, secret, device, server? }
 let client = null;
@@ -108,6 +110,7 @@ function sync() {
       const first = !loaded;
       loaded = true;
       render(first ? [] : fresh);
+      if (!first) announce(fresh);
       serveRequests();
       if (!first) prefetchDirect(fresh);
       setStatus();
@@ -239,6 +242,26 @@ function addLocal(clip, bytes) {
   render();
 }
 
+/** Tell the desktop tray app about new text clips from other devices (it may put them on the clipboard). */
+function announce(ids) {
+  if (!desktop) return;
+  for (const id of ids) {
+    const c = clips.get(id);
+    if (!c || c.error || c.header.kind !== 'text' || c.header.from === cfg?.device) continue;
+    desktop.incoming({ id, text: c.header.text, from: c.header.from || '', once: !!c.header.once });
+  }
+}
+
+// The desktop app calls these when you copy something, or press its shortcuts.
+if (desktop) {
+  window.twinpasteSend = (text) => (client ? sendText(String(text), { once: false }) : false);
+  window.twinpasteLatest = () => {
+    const c = [...clips.values()].filter((x) => !x.error && x.header.kind === 'text' && !x.header.once)
+      .sort((a, b) => b.created - a.created)[0];
+    return c ? { text: c.header.text, from: c.header.from || '' } : null;
+  };
+}
+
 async function sendText(text, { once = takeOnce() } = {}) {
   if (!text || !text.trim()) return false;
   if (!cfg.relay) return sendTextDirect(text, once);
@@ -346,6 +369,7 @@ async function onDirectMessage(from, m) {
     await keepLocal(c);
   }
   render(fresh);
+  announce(fresh);
 }
 
 /** Delete a device-to-device clip here, remember it's gone, and (by default) tell the other devices. */

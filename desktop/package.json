@@ -1,0 +1,59 @@
+{
+  "name": "twinpaste-desktop",
+  "productName": "Twinpaste",
+  "desktopName": "twinpaste.desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Twinpaste in your system tray: what you copy goes to your other devices, and what they send lands on your clipboard.",
+  "license": "MIT",
+  "author": "devdaim6",
+  "homepage": "https://devdaim6.github.io/twinpaste/",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/desktop.test.mjs",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.twinpaste.desktop",
+    "productName": "Twinpaste",
+    "files": [
+      "main.js",
+      "preload.js",
+      "setup.html",
+      "setup-preload.js",
+      "icons/**"
+    ],
+    "artifactName": "twinpaste-desktop-${version}-${os}-${arch}.${ext}",
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "icons/icon-512.png",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "icons/icon-512.png"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "icons/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
+  }
+}

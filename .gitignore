@@ -17,3 +17,6 @@ android/.idea/
 *.keystore
 *.jks
 _site/
+
+# Desktop app builds
+desktop/dist/

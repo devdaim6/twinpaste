@@ -20,6 +20,26 @@ jobs:
         run: for f in web/*.js cli/*.mjs worker/src/*.js worker/test/*.mjs tools/*.mjs; do node --check "$f"; done
       - run: npm test
 
+  desktop:
+    name: Desktop app tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - name: Install the desktop app
+        working-directory: desktop
+        run: npm ci && node node_modules/electron/install.js
+      - name: Test (pretend clipboard, virtual display)
+        working-directory: desktop
+        run: xvfb-run -a npm test
+
   android:
     name: Android build and lint
     runs-on: ubuntu-latest

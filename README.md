@@ -46,6 +46,21 @@ Everything runs on Cloudflare's free plan, using Workers and Durable Objects wit
 
 To get updates automatically, add `https://github.com/devdaim6/twinpaste` in [Obtainium](https://github.com/ImranR98/Obtainium).
 
+## Desktop tray app
+
+For Windows, macOS and Linux. Download it from the [latest release](https://github.com/devdaim6/twinpaste/releases/latest): the `.exe` for Windows, the `.dmg` for macOS, or the `.AppImage` or `.deb` for Linux. On first launch, paste your server's address, or a pairing link from **Pair device → Copy link** on a connected device.
+
+It sits in the system tray and:
+
+- sends what you copy to your other devices, and puts what they send on your clipboard, ready to paste;
+- never sends a copy that a password manager marks as secret (KeePassXC, 1Password, Bitwarden and others mark them);
+- adds shortcuts: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> sends the clipboard now, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> puts the latest clip on it (<kbd>⌘</kbd> instead of <kbd>Ctrl</kbd> on a Mac);
+- shows a notification when a clip arrives, and can start when you log in.
+
+Each of these can be turned off from the tray menu. The builds aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper ask you to confirm the first time you open it (on a Mac, right-click the app and choose **Open**).
+
+The app is your own server's web app inside a small shell (`desktop/`), so it always matches the version your server runs. To run it from source: `cd desktop && npm install && npm start`.
+
 ## Command line
 
 ```sh

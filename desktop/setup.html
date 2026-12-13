@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'">
+  <title>Set up Twinpaste</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f4f6f9; --surface: #fff; --text: #1e2a44; --text-2: #5b667a; --line: rgb(30 42 68 / 14%); --accent: #1f6b52; --ink: #fff; --band: #16213a; --danger: #b3261e; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #121a2b; --surface: #18223a; --text: #e8ecf4; --text-2: #a7b0c2; --line: rgb(232 236 244 / 14%); --accent: #6cc9a1; --ink: #0d2a1f; --band: #0c1322; --danger: #f2867d; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/22px -apple-system, "Segoe UI", system-ui, sans-serif; }
+    header { background: var(--band); color: #fff; padding: 28px 28px 40px; border-radius: 0 0 50% 50% / 0 0 24px 24px; }
+    h1 { margin: 0; font-size: 22px; line-height: 28px; display: flex; align-items: center; gap: 10px; }
+    h1 img { width: 28px; height: 28px; border-radius: 8px; }
+    header p { margin: 8px 0 0; color: #c3cbde; font-size: 14px; }
+    main { padding: 20px 28px; }
+    label { display: grid; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+    input { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; }
+    input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    button { margin-top: 16px; width: 100%; min-height: 44px; border: 0; border-radius: 999px; background: var(--accent); color: var(--ink); font: 500 15px inherit; cursor: pointer; }
+    .hint { color: var(--text-2); font-size: 13px; line-height: 20px; }
+    .error { color: var(--danger); font-size: 14px; min-height: 20px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><img src="icons/icon-192.png" alt="">Twinpaste</h1>
+    <p>Copy here, paste on your other devices.</p>
+  </header>
+  <main>
+    <form id="f">
+      <label>Your Twinpaste address or pairing link
+        <input id="url" type="url" placeholder="https://twinpaste.you.workers.dev" autofocus required>
+      </label>
+      <p class="hint">On a device that's already set up, open <b>Pair device → Copy link</b> and paste it here to join your vault straight away.</p>
+      <p class="error" id="err" role="alert"></p>
+      <button type="submit">Continue</button>
+    </form>
+  </main>
+  <script>
+    document.getElementById('f').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      document.getElementById('err').textContent = await window.setup.submit(document.getElementById('url').value);
+    });
+  </script>
+</body>
+</html>
