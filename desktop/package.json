@@ -6,7 +6,10 @@
   "private": true,
   "description": "Twinpaste in your system tray: what you copy goes to your other devices, and what they send lands on your clipboard.",
   "license": "MIT",
-  "author": "devdaim6",
+  "author": {
+    "name": "devdaim6",
+    "email": "123406647+devdaim6@users.noreply.github.com"
+  },
   "homepage": "https://devdaim6.github.io/twinpaste/",
   "main": "main.js",
   "scripts": {
@@ -36,7 +39,8 @@
       ],
       "category": "Utility",
       "icon": "icons/icon-512.png",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "maintainer": "devdaim6 <123406647+devdaim6@users.noreply.github.com>"
     },
     "win": {
       "target": [

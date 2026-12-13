@@ -59,6 +59,7 @@ jobs:
   desktop:
     needs: android # the release exists once that job is done
     strategy:
+      fail-fast: false # one platform failing shouldn't cancel the others
       matrix:
         include:
           - os: ubuntu-latest
